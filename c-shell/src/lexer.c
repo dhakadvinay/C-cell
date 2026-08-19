@@ -1,123 +1,210 @@
-#include "lexer.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <stdbool.h>
+#include "lexer.h"
 
-static Token* create_token(TokenType type, const char *value) {
-    Token *t = malloc(sizeof(Token));
-    t->type = type;
-    t->value = value ? strdup(value) : NULL;
-    t->next = NULL;
-    return t;
+// Helper to push tokens. Keeping track of tail for O(1) inserts.
+// Helper to push tokens. Keeping track of tail for O(1) inserts.
+Token *add_token(Token *tail, TokenType type, const char *val)
+{
+    Token *node = malloc(sizeof(Token));
+    node->type = type;
+    
+    // Replaced strdup with malloc and strcpy
+    if (val) 
+    {
+        node->val = malloc(strlen(val) + 1);
+        if (node->val) 
+        {
+            strcpy(node->val, val);
+        }
+    } 
+    else 
+    {
+        node->val = NULL;
+    }
+    
+    node->next = NULL;
+
+    if (tail)
+        tail->next = node;
+
+    return node;
 }
 
-void free_tokens(Token *head) {
-    while (head) {
-        Token *tmp = head;
-        head = head->next;
-        if (tmp->value) free(tmp->value);
-        free(tmp);
+
+void free_tokens(Token *head)
+{
+    Token *curr = head;
+    while (curr)
+    {
+        Token *nxt = curr->next;
+        if (curr->val)
+            free(curr->val);
+        free(curr);
+        curr = nxt;
     }
 }
 
-Token* tokenize_input(const char *input) {
+
+Token *tokenize(char *input)
+{
     Token *head = NULL, *tail = NULL;
-    char buffer[4096];
-    int buf_idx = 0;
-    
-    typedef enum { NORMAL, IN_SQ, IN_DQ } State;
-    State state = NORMAL;
-    
     int i = 0;
-    while (input[i] != '\0') {
+
+    // Buffer for parsing words/quotes (max size is the whole input)
+    char *buf = malloc(strlen(input) + 1);
+    int b_idx = 0;
+
+    int in_sq = 0, in_dq = 0, lex_err = 0;
+
+    while (input[i] != '\0' && input[i] != '\n')
+    {
         char c = input[i];
 
-        if (state == NORMAL) {
-            if (c == '\\') {
+        if (!in_sq && !in_dq)
+        {
+            // Skip trailing/leading spaces
+            if (c == ' ' || c == '\t')
+            {
                 i++;
-                if (input[i] == '\0') {
-                    printf("cshell: invalid syntax\n");
-                    free_tokens(head);
-                    return NULL;
-                }
-                buffer[buf_idx++] = input[i];
-            } else if (c == '\'') {
-                state = IN_SQ;
-            } else if (c == '"') {
-                state = IN_DQ;
-            } else if (c == ' ' || c == '\t' || c == '\n' || c == '\r') {
-                if (buf_idx > 0) {
-                    buffer[buf_idx] = '\0';
-                    Token *t = create_token(TOKEN_WORD, buffer);
-                    if (!head) head = tail = t; else { tail->next = t; tail = t; }
-                    buf_idx = 0;
-                }
-            } else if (c == '|' || c == '&' || c == ';' || c == '<' || c == '>') {
-                // Yield current word if exists
-                if (buf_idx > 0) {
-                    buffer[buf_idx] = '\0';
-                    Token *t = create_token(TOKEN_WORD, buffer);
-                    if (!head) head = tail = t; else { tail->next = t; tail = t; }
-                    buf_idx = 0;
-                }
-                
-                // Handle maximal munch for >>
-                TokenType t_type;
-                if (c == '>') {
-                    if (input[i+1] == '>') {
-                        t_type = TOKEN_GTGT;
-                        i++;
-                    } else {
-                        t_type = TOKEN_GT;
-                    }
-                } else if (c == '|') t_type = TOKEN_PIPE;
-                else if (c == '&') t_type = TOKEN_AMP;
-                else if (c == ';') t_type = TOKEN_SEMI;
-                else t_type = TOKEN_LT; // '<'
-
-                Token *t = create_token(t_type, NULL);
-                if (!head) head = tail = t; else { tail->next = t; tail = t; }
-            } else {
-                buffer[buf_idx++] = c;
+                continue;
             }
-        } else if (state == IN_SQ) {
-            if (c == '\'') state = NORMAL;
-            else buffer[buf_idx++] = c;
-        } else if (state == IN_DQ) {
-            if (c == '\\') {
+
+            // Single char operators
+            if (c == '|')
+            {
+                tail = add_token(tail, TOKEN_PIPE, "|");
+                if (!head)
+                    head = tail;
                 i++;
-                if (input[i] == '\0') {
-                    printf("cshell: invalid syntax\n");
-                    free_tokens(head);
-                    return NULL;
+                continue;
+            }
+            
+            if (c == '<')
+            {
+                tail = add_token(tail, TOKEN_LT, "<");
+                if (!head)
+                    head = tail;
+                i++;
+                continue;
+            }
+            if (c == '&')
+            {
+                tail = add_token(tail, TOKEN_AMP, "&");
+                if (!head)
+                    head = tail;
+                i++;
+                continue;
+            }
+            if (c == ';')
+            {
+                tail = add_token(tail, TOKEN_SEMI, ";");
+                if (!head)
+                    head = tail;
+                i++;
+                continue;
+            }
+
+            // Maximal munch for >> vs >
+            if (c == '>')
+            {
+                if (input[i + 1] == '>')
+                {
+                    tail = add_token(tail, TOKEN_GTGT, ">>");
+                    i += 2;
                 }
-                if (input[i] == '"' || input[i] == '\\') {
-                    buffer[buf_idx++] = input[i];
-                } else {
-                    buffer[buf_idx++] = '\\';
-                    buffer[buf_idx++] = input[i];
+                else
+                {
+                    tail = add_token(tail, TOKEN_GT, ">");
+                    i++;
                 }
-            } else if (c == '"') {
-                state = NORMAL;
-            } else {
-                buffer[buf_idx++] = c;
+                if (!head)
+                    head = tail;
+                continue;
+            }
+
+            // Word parsing starts here
+            if (c == ' ' || c == '\t' || c == '|' || c == '&' || c == ';' || c == '<' || c == '>')
+            {
+                break; // Hit a delimiter, stop building this word
+            }
+            else if (c == '\\')
+            {
+                i++; // Skip the slash, grab the next char literally
+                if (input[i] == '\0' || input[i] == '\n')
+                {
+                    lex_err = 1;
+                    break;
+                }
+                buf[b_idx++] = input[i];
+            }
+            else if (c == '\'')
+            {
+                in_sq = 1;
+            }
+            else if (c == '"')
+            {
+                in_dq = 1;
+            }
+            else
+            {
+                buf[b_idx++] = c;
+            }
+        }
+        else if (in_sq)
+        {
+            if (c == '\'')
+                in_sq = 0;
+            else
+                buf[b_idx++] = c;
+        }
+        else if (in_dq)
+        {
+            if (c == '"')
+                in_dq = 0;
+            else if (c == '\\')
+            {
+                i++;
+                if (input[i] == '\0' || input[i] == '\n')
+                {
+                    lex_err = 1;
+                    break;
+                }
+                if (input[i] == '"' || input[i] == '\\')
+                    buf[b_idx++] = input[i];
+                else
+                {
+                    buf[b_idx++] = '\\';
+                    buf[b_idx++] = input[i];
+                }
+            }
+            else
+            {
+                buf[b_idx++] = c;
             }
         }
         i++;
     }
 
-    if (state != NORMAL) {
+    // Catch unmatched quotes or trailing slashes
+    if (in_sq || in_dq || lex_err)
+    {
         printf("cshell: invalid syntax\n");
+        free(buf);
         free_tokens(head);
         return NULL;
     }
 
-    if (buf_idx > 0) {
-        buffer[buf_idx] = '\0';
-        Token *t = create_token(TOKEN_WORD, buffer);
-        if (!head) head = tail = t; else { tail->next = t; tail = t; }
+    // Dump whatever is left in the buffer into a WORD token
+    if (b_idx > 0)
+    {
+        buf[b_idx] = '\0';
+        tail = add_token(tail, TOKEN_WORD, buf);
+        if (!head)
+            head = tail;
     }
 
+    free(buf);
     return head;
 }

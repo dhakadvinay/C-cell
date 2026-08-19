@@ -2,8 +2,8 @@
 #define PARSER_H
 
 #include "lexer.h"
-#include <stdbool.h>
 
-bool validate_grammar(Token *head);
+// 1 = valid, 0 = syntax error
+int validate_grammar(Token *head);
 
 #endif

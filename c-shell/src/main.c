@@ -2,46 +2,38 @@
 #include "prompt.h"
 #include "lexer.h"
 #include "parser.h"
-#include <stdio.h>
-#include <stdlib.h>
-#include <unistd.h>
-#include <string.h>
 
-char shell_home_dir[PATH_MAX];
+// This is where the global variable is actually created in memory
+char shell_home[1024];
 
 int main() {
-    if (getcwd(shell_home_dir, sizeof(shell_home_dir)) == NULL) {
-        perror("Initial getcwd failed");
+    
+    if (!getcwd(shell_home, sizeof(shell_home))) {
+        perror("init failed");
         return 1;
     }
 
     char *line = NULL;
-    size_t len = 0;
-    ssize_t read;
+    size_t sz = 0;
 
+    // The core REPL loop
     while (1) {
-        display_prompt();
+        print_prompt(); // Now called from prompt.c!
 
-        read = getline(&line, &len, stdin);
-
-        // EOF handling (Ctrl+D)
-        if (read == -1) { 
-            printf("\n");
+        if (getline(&line, &sz, stdin) == -1) {
+            printf("\n"); // Catch Ctrl+D gracefully
             break;
         }
 
-        // Strip trailing newline
-        if (read > 0 && line[read - 1] == '\n') {
-            line[read - 1] = '\0';
-        }
-
-        Token *tokens = tokenize_input(line);
-        
-        if (tokens != NULL) {
-            if (validate_grammar(tokens)) {
-                // Future Implementation: Execute the AST/Linked List here
+        Token *tokens = tokenize(line);
+        if (tokens) {
+            if (!validate_grammar(tokens)) {
+                printf("cshell: invalid syntax\n");
+            } else {
+                // TODO: Command execution goes here
+                printf("DEBUG: Syntax OK.\n");
             }
-            free_tokens(tokens);
+            free_tokens(tokens); 
         }
     }
 
