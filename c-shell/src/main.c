@@ -2,13 +2,13 @@
 #include "prompt.h"
 #include "lexer.h"
 #include "parser.h"
+#include "builtin.h" 
 
-// This is where the global variable is actually created in memory
-char shell_home[1024];
+char shellhome[1024];
+char prevdir[1024] = {0}; 
 
 int main() {
-    
-    if (!getcwd(shell_home, sizeof(shell_home))) {
+    if (!getcwd(shellhome, sizeof(shellhome))) {
         perror("init failed");
         return 1;
     }
@@ -16,24 +16,41 @@ int main() {
     char *line = NULL;
     size_t sz = 0;
 
-    // The core REPL loop
     while (1) {
-        print_prompt(); // Now called from prompt.c!
+        printprompt();
 
         if (getline(&line, &sz, stdin) == -1) {
-            printf("\n"); // Catch Ctrl+D gracefully
+            printf("\n");
             break;
         }
 
-        Token *tokens = tokenize(line);
-        if (tokens) {
-            if (!validate_grammar(tokens)) {
+        token *toks = tokenize(line);
+        
+        if (toks) {
+            if (!validgram(toks)) {
                 printf("cshell: invalid syntax\n");
             } else {
-                // TODO: Command execution goes here
-                printf("DEBUG: Syntax OK.\n");
+                if (toks->type == tokenword) {
+                    if (strcmp(toks->val, "hop") == 0) {
+                        token *arg = toks->next;
+                        if (arg == NULL) {
+                            exechop("~");
+                        } else {
+                            while (arg != NULL && arg->type == tokenword) {
+                                exechop(arg->val);
+                                arg = arg->next;
+                            }
+                        }
+                    } else if (strcmp(toks->val, "reveal") == 0) {
+                        execreveal(toks->next);
+                    } else if (strcmp(toks->val, "peek") == 0) {
+                        execpeek(toks->next);
+                    } else {
+                        printf("cshell: command not found (%s)\n", toks->val);
+                    }
+                }
             }
-            free_tokens(tokens); 
+            freetokens(toks); 
         }
     }
 

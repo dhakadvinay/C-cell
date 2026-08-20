@@ -1,22 +1,20 @@
-# mini-project1/c-shell/Makefile
+cc = gcc
+cflags = -std=c23 -D_POSIX_C_SOURCE=200809L -D_XOPEN_SOURCE=700 -Wall -Wextra -Werror -Wno-unused-parameter -fno-asm
+srcdir = src
+incdir = include
+src = $(wildcard $(srcdir)/*.c)
+obj = $(src:.c=.o)
+target = shell.out
 
-CC = gcc
-CFLAGS = -std=c23 -D_POSIX_C_SOURCE=200809L -D_XOPEN_SOURCE=700 -Wall -Wextra -Werror -Wno-unused-parameter -fno-asm
-SRC_DIR = src
-INC_DIR = include
-SRC = $(wildcard $(SRC_DIR)/*.c)
-OBJ = $(SRC:.c=.o)
-TARGET = shell.out
+all: $(target)
 
-all: $(TARGET)
+$(target): $(obj)
+	$(cc) $(cflags) -o $@ $^
 
-$(TARGET): $(OBJ)
-	$(CC) $(CFLAGS) -o $@ $^
-
-$(SRC_DIR)/%.o: $(SRC_DIR)/%.c
-	$(CC) $(CFLAGS) -I$(INC_DIR) -c $< -o $@
+$(srcdir)/%.o: $(srcdir)/%.c
+	$(cc) $(cflags) -I$(incdir) -c $< -o $@
 
 clean:
-	rm -f $(SRC_DIR)/*.o $(TARGET)
+	rm -f $(srcdir)/*.o $(target)
 
 .PHONY: all clean
