@@ -24,15 +24,17 @@ int main()
     {
         printprompt();
 
-        // Safety Check: Properly handle SIGCHLD interruptions
+        //properly handle sigchild interuption 
         if (getline(&line, &sz, stdin) == -1)
         {
             if (feof(stdin)) {
-                printf("\n"); // Real EOF (Ctrl+D), exit cleanly
+                // to check that if a file is ended then what is the error 
+                printf("\n"); // Real EOF exit cleanly
                 break;
             }
             // If it was just interrupted by a dying process, clear the error and try again
             clearerr(stdin);
+            // this function is used ot reset error and end of file 
             continue; 
         }
 
@@ -46,7 +48,7 @@ int main()
             }
             else
             {
-                // Part C Requirement: Sever the token list at ';' or '&'
+                
                 token *trunc = toks;
                 token *leftover = NULL; // Keep track of the rest so we can free it later!
 

@@ -9,36 +9,48 @@
 
 char* resolvepath(char *cmd) {
     if (strchr(cmd, '/') != NULL) {
+        // to find the first occurrence of a specific character 
         if (access(cmd, X_OK) == 0) return strdup(cmd);
+        //used to check the existence of the file if it exist or not 
         return NULL;
     }
 
     int force = 0;
     char *acmd = cmd;
+    // it directly search the path ignore the current directory 
 
     if (cmd[0] == '%') {
         force = 1;
         acmd = cmd + 1; 
     }
 
+    //if the first character is the "%"
     if (!force) {
         char cwdpath[1024];
         char cwd[512];
         if (getcwd(cwd, sizeof(cwd))) {
             snprintf(cwdpath, sizeof(cwdpath), "%s/%s", cwd, acmd);
-            if (access(cwdpath, X_OK) == 0) return strdup(cwdpath);
+            //used to format and store a string into a specific memory buffer while preventing buffer overflows
+            if (access(cwdpath, X_OK) == 0) return strdup
+            (cwdpath);
+            // access function checks that the file exist and strdup fuction is used for create a duplicate copy of an existing string 
         }
     }
 
     char *pathenv = getenv("PATH");
+    //getenv function in c is used to reterive the value of an enviroment variable from the host operating system 
     if (pathenv) {
         char *pathcpy = strdup(pathenv);
+        //make a copy of pathenv varible 
         char *dir = strtok(pathcpy, ":");
+        // To split a string into smaller pieces ,know as tokens based on specified delimiter character 
         char fpath[1024];
 
         while (dir != NULL) {
             snprintf(fpath, sizeof(fpath), "%s/%s", dir, acmd);
+            //used to store a string into a specific memory buffer while preventing buffer overflow 
             if (access(fpath, X_OK) == 0) {
+                // checks if fpath file exists or not 
                 free(pathcpy);
                 return strdup(fpath);
             }
@@ -49,7 +61,9 @@ char* resolvepath(char *cmd) {
     return NULL; 
 }
 
+
 void execpipe(token *start) {
+
     if (!start) return;
 
     cmdstage stages[64];
@@ -58,6 +72,7 @@ void execpipe(token *start) {
 
     // 1. Parse tokens into Pipeline Stages
     token *curr = start;
+
     while (curr != NULL) {
         cmdstage *cmd = &stages[scount];
         
@@ -99,8 +114,6 @@ void execpipe(token *start) {
         pid_t pid = fork();
         
         if (pid == 0) {
-            // --- CHILD PROCESS ---
-            
             // Connect Pipes
             if (prev_pfd != -1) {
                 dup2(prev_pfd, STDIN_FILENO); 
@@ -179,7 +192,6 @@ void execpipe(token *start) {
             exit(1);
         }
 
-        // --- PARENT PROCESS ---
         if (prev_pfd != -1) close(prev_pfd); 
         if (i < scount - 1) {
             close(pfd[1]); // Ensure the write end is closed so `sort` gets an EOF!
