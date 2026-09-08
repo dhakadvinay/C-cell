@@ -6,51 +6,40 @@
 #include <fcntl.h>
 #include "shell.h"
 #include "execute.h"
+#include "jobs.h" 
 
 char* resolvepath(char *cmd) {
     if (strchr(cmd, '/') != NULL) {
-        // to find the first occurrence of a specific character 
         if (access(cmd, X_OK) == 0) return strdup(cmd);
-        //used to check the existence of the file if it exist or not 
         return NULL;
     }
 
     int force = 0;
     char *acmd = cmd;
-    // it directly search the path ignore the current directory 
 
     if (cmd[0] == '%') {
         force = 1;
         acmd = cmd + 1; 
     }
 
-    //if the first character is the "%"
     if (!force) {
         char cwdpath[1024];
         char cwd[512];
         if (getcwd(cwd, sizeof(cwd))) {
             snprintf(cwdpath, sizeof(cwdpath), "%s/%s", cwd, acmd);
-            //used to format and store a string into a specific memory buffer while preventing buffer overflows
-            if (access(cwdpath, X_OK) == 0) return strdup
-            (cwdpath);
-            // access function checks that the file exist and strdup fuction is used for create a duplicate copy of an existing string 
+            if (access(cwdpath, X_OK) == 0) return strdup(cwdpath);
         }
     }
 
     char *pathenv = getenv("PATH");
-    //getenv function in c is used to reterive the value of an enviroment variable from the host operating system 
     if (pathenv) {
         char *pathcpy = strdup(pathenv);
-        //make a copy of pathenv varible 
         char *dir = strtok(pathcpy, ":");
-        // To split a string into smaller pieces ,know as tokens based on specified delimiter character 
         char fpath[1024];
 
         while (dir != NULL) {
             snprintf(fpath, sizeof(fpath), "%s/%s", dir, acmd);
-            //used to store a string into a specific memory buffer while preventing buffer overflow 
             if (access(fpath, X_OK) == 0) {
-                // checks if fpath file exists or not 
                 free(pathcpy);
                 return strdup(fpath);
             }
@@ -61,18 +50,15 @@ char* resolvepath(char *cmd) {
     return NULL; 
 }
 
+int execpipe(token *start, int isbg) {
+    if (!start) return 0;
 
-void execpipe(token *start) {
-
-    if (!start) return;
-
-    cmdstage stages[64];
+    cmdstage stages[16];
     int scount = 0;
     memset(&stages[0], 0, sizeof(cmdstage));
 
     // 1. Parse tokens into Pipeline Stages
     token *curr = start;
-
     while (curr != NULL) {
         cmdstage *cmd = &stages[scount];
         
@@ -102,11 +88,21 @@ void execpipe(token *start) {
     scount++; 
 
     // 2. Execute the Pipeline
-    int prev_pfd = -1;
+    int prevpfd = -1;
+    int firstpid = -1;
+    int failed = 0;
     
     for (int i = 0; i < scount; i++) {
         cmdstage *cmd = &stages[i];
         if (cmd->argc == 0) continue; 
+
+        cmd->argv[cmd->argc] = NULL;
+        char *epath = resolvepath(cmd->argv[0]);
+        if (!epath) {
+            printf("cshell: command not found (%s)\n", cmd->argv[0]);
+            failed = 1;
+            break; // Stop pipeline execution if command is invalid
+        }
 
         int pfd[2];
         if (i < scount - 1) pipe(pfd); 
@@ -114,10 +110,12 @@ void execpipe(token *start) {
         pid_t pid = fork();
         
         if (pid == 0) {
+            // --- CHILD PROCESS ---
+            
             // Connect Pipes
-            if (prev_pfd != -1) {
-                dup2(prev_pfd, STDIN_FILENO); 
-                close(prev_pfd);
+            if (prevpfd != -1) {
+                dup2(prevpfd, STDIN_FILENO); 
+                close(prevpfd);
             }
             if (i < scount - 1) {
                 dup2(pfd[1], STDOUT_FILENO); 
@@ -125,7 +123,7 @@ void execpipe(token *start) {
                 close(pfd[1]);
             }
 
-            // C2: Multiple Input Redirection (Continuous Stream via Temp File)
+            // Multiple Input Redirection (Continuous Stream via Temp File)
             if (cmd->inc == 1) {
                 int fd = open(cmd->infiles[0], O_RDONLY);
                 if (fd < 0) { printf("cshell: no such file or directory\n"); exit(1); }
@@ -147,7 +145,7 @@ void execpipe(token *start) {
                 close(tfd);
             }
 
-            // C3: Multiple Output Redirection (Tee Broadcast)
+            // Multiple Output Redirection (Tee Broadcast)
             if (cmd->outc == 1) {
                 int flags = O_WRONLY | O_CREAT | (cmd->append[0] ? O_APPEND : O_TRUNC);
                 int fd = open(cmd->outfiles[0], flags, 0644);
@@ -181,26 +179,36 @@ void execpipe(token *start) {
             }
 
             // Execute the resolved path
-            cmd->argv[cmd->argc] = NULL;
-            char *epath = resolvepath(cmd->argv[0]);
-            if (!epath) {
-                printf("cshell: command not found (%s)\n", cmd->argv[0]);
-                exit(1); 
-            }
             execv(epath, cmd->argv);
             perror("execv failed");
             exit(1);
         }
 
-        if (prev_pfd != -1) close(prev_pfd); 
+        // --- PARENT PROCESS ---
+        if (firstpid == -1) firstpid = pid; // Capture the first command's PID for the job list
+
+        if (prevpfd != -1) close(prevpfd); 
         if (i < scount - 1) {
-            close(pfd[1]); // Ensure the write end is closed so `sort` gets an EOF!
-            prev_pfd = pfd[0]; 
+            close(pfd[1]); 
+            prevpfd = pfd[0]; 
         }
+        free(epath);
     }
 
-    // Wait for the entire pipeline to finish
-    for (int i = 0; i < scount; i++) {
-        wait(NULL);
+    // If a command wasn't found, return failure for D1 reqs
+    if (failed) return 1;
+
+    if (isbg) {
+        // D2 Background Logic: Don't wait, add to tracker immediately
+        char cmdname[128] = {0};
+        if (stages[0].argc > 0) strncpy(cmdname, stages[0].argv[0], 127);
+        addjob(firstpid, cmdname); 
+    } else {
+        // D1 Sequential Logic: Wait for the pipeline to finish
+        for (int i = 0; i < scount; i++) {
+            wait(NULL);
+        }
     }
+    
+    return 0; // Success
 }

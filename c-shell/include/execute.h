@@ -18,7 +18,7 @@ typedef struct {
     int outc;
 } cmdstage;
 
-// This completely replaces execext
-void execpipe(token *start);
+
+int execpipe(token *start, int isbg);
 
 #endif

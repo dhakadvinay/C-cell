@@ -1,16 +1,21 @@
 #include <errno.h>
+#include <signal.h>
 #include "shell.h"
 #include "prompt.h"
 #include "lexer.h"
 #include "parser.h"
 #include "builtin.h"
 #include "execute.h"
+#include "jobs.h" // Add this
 
 char shellhome[1024];
 char prevdir[1024] = {0};
 
 int main()
 {
+    // Register the background job reaper
+    signal(SIGCHLD, sigchld);
+
     if (!getcwd(shellhome, sizeof(shellhome)))
     {
         perror("init failed");
@@ -24,17 +29,13 @@ int main()
     {
         printprompt();
 
-        //properly handle sigchild interuption 
         if (getline(&line, &sz, stdin) == -1)
         {
             if (feof(stdin)) {
-                // to check that if a file is ended then what is the error 
-                printf("\n"); // Real EOF exit cleanly
+                printf("\n");
                 break;
             }
-            // If it was just interrupted by a dying process, clear the error and try again
             clearerr(stdin);
-            // this function is used ot reset error and end of file 
             continue; 
         }
 
@@ -48,59 +49,70 @@ int main()
             }
             else
             {
+                token *curr = toks;
                 
-                token *trunc = toks;
-                token *leftover = NULL; // Keep track of the rest so we can free it later!
+                // Process the token list in chunks separated by ; or &
+                while (curr != NULL) {
+                    token *start = curr;
+                    int isbg = 0;
 
-                while (trunc != NULL) {
-                    if (trunc->type == tokensemi || trunc->type == tokenamp) {
-                        token *temp = trunc;
-                        leftover = trunc->next; // Save the rest of the list
-                        temp->next = NULL;      // Sever the execution list here
-                        break;
+                    // Move curr to the next delimiter
+                    while (curr != NULL && curr->type != tokensemi && curr->type != tokenamp) {
+                        curr = curr->next;
                     }
-                    trunc = trunc->next;
-                }
 
-                if (toks->type == tokenword)
-                {
-                    if (strcmp(toks->val, "hop") == 0)
+                    // If we found a delimiter, mark background status and sever the chunk
+                    if (curr != NULL) {
+                        if (curr->type == tokenamp) isbg = 1;
+                        token *delim = curr;
+                        curr = curr->next;
+                        delim->next = NULL; 
+                    }
+
+                    if (start != NULL && start->type == tokenword)
                     {
-                        token *arg = toks->next;
-                        if (arg == NULL) exechop("~");
-                        else {
-                            while (arg != NULL && arg->type == tokenword) {
-                                exechop(arg->val);
-                                arg = arg->next;
+                        int stat = 0;
+
+                        if (strcmp(start->val, "hop") == 0)
+                        {
+                            token *arg = start->next;
+                            if (arg == NULL) exechop("~");
+                            else {
+                                while (arg != NULL && arg->type == tokenword) {
+                                    exechop(arg->val);
+                                    arg = arg->next;
+                                }
                             }
                         }
+                        else if (strcmp(start->val, "reveal") == 0)
+                        {
+                            execreveal(start->next);
+                        }
+                        else if (strcmp(start->val, "peek") == 0)
+                        {
+                            execpeek(start->next);
+                        }
+                        else if (strcmp(start->val, "locate") == 0)
+                        {
+                            execlocate(start->next);
+                        }
+                        else
+                        {
+                            // Pass the isolated chunk and background flag to the executor
+                            stat = execpipe(start, isbg);
+                        }
+
+                        // D1 Req 3: Stop executing sequence if a foreground command fails
+                        if (!isbg && stat != 0) {
+                            break; 
+                        }
                     }
-                    else if (strcmp(toks->val, "reveal") == 0)
-                    {
-                        execreveal(toks->next);
-                    }
-                    else if (strcmp(toks->val, "peek") == 0)
-                    {
-                        execpeek(toks->next);
-                    }
-                    else if (strcmp(toks->val, "locate") == 0)
-                    {
-                        execlocate(toks->next);
-                    }
-                    else
-                    {
-                        execpipe(toks);
-                    }
-                }
-                
-                // If there were tokens after a ';' or '&', free them to prevent memory leaks
-                if (leftover) {
-                    freetokens(leftover);
                 }
             }
             freetokens(toks);
         }
     }
+
     free(line);
     return 0;
 }
