@@ -9,32 +9,33 @@
 #include "jobs.h" 
 
 char* resolvepath(char *cmd) {
-    if (strchr(cmd, '/') != NULL) {
-        if (access(cmd, X_OK) == 0) return strdup(cmd);
-        return NULL;
+    if (strchr(cmd, '/') != NULL) {//check if there is a this sign present int the string 
+        if (access(cmd, X_OK) == 0) // check whether a file exists and is executable 
+        return strdup(cmd);// return the string dynammically allocated to the caller function 
+        return NULL;// if it's not executable then return null 
     }
 
-    int force = 0;
-    char *acmd = cmd;
+    int force = 0;// flag for the %
+    char *acmd = cmd;// pointing to the same varible cmd 
 
-    if (cmd[0] == '%') {
+    if (cmd[0] == '%') {// handling if the command starts form the %
         force = 1;
-        acmd = cmd + 1; 
+        acmd = cmd + 1; // then acmd will be by removing the % sign 
     }
 
-    if (!force) {
+    if (!force) {// if there was not % then check the current directory 
         char cwdpath[1024];
         char cwd[512];
-        if (getcwd(cwd, sizeof(cwd))) {
-            snprintf(cwdpath, sizeof(cwdpath), "%s/%s", cwd, acmd);
-            if (access(cwdpath, X_OK) == 0) return strdup(cwdpath);
+        if (getcwd(cwd, sizeof(cwd))) {// it's get the current working directory 
+            snprintf(cwdpath, sizeof(cwdpath), "%s/%s", cwd, acmd);// writes a fromatted string into a character array buffer 
+            if (access(cwdpath, X_OK) == 0) return strdup(cwdpath);// check weather the file exist and its is executable and dynamically copy the string 
         }
     }
 
-    char *pathenv = getenv("PATH");
+    char *pathenv = getenv("PATH");// if the file is not in the current working directory then get it throught path 
     if (pathenv) {
-        char *pathcpy = strdup(pathenv);
-        char *dir = strtok(pathcpy, ":");
+        char *pathcpy = strdup(pathenv);// make a copy of the path 
+        char *dir = strtok(pathcpy, ":");// it modify the path by spliting it 
         char fpath[1024];
 
         while (dir != NULL) {
@@ -50,8 +51,8 @@ char* resolvepath(char *cmd) {
     return NULL; 
 }
 
-int execpipe(token *start, int isbg) {
-    if (!start) return 0;
+int execpipe(token *start, int isbg) {// function responsible for executing command entered into your shell 
+    if (!start) return 0;// include pipes , input redirectio and background 
 
     cmdstage stages[16];
     int scount = 0;

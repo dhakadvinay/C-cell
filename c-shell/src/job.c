@@ -8,6 +8,7 @@ jobnode *jhead = NULL;
 int jcount = 1;
 
 void addjob(int pid, char *cmdname) {
+    // a linked list for getting store all the jobs 
     jobnode *nj = malloc(sizeof(jobnode));
     nj->jid = jcount++;
     nj->pid = pid;
@@ -21,6 +22,7 @@ void addjob(int pid, char *cmdname) {
 }
 
 int remjob(int pid, char *namebuf) {
+    //function for removing the jobs when they are done
     jobnode *curr = jhead;
     jobnode *prev = NULL;
 
@@ -39,14 +41,17 @@ int remjob(int pid, char *namebuf) {
 }
 
 void sigchld(int sig) {
-    int stat;
-    int pid;
+    int stat;// store the information about how the child process terminated 
+    int pid;// store the pid of the child process returned by waitpid()
     
-    // WNOHANG reaps the process without blocking the shell
-    while ((pid = waitpid(-1, &stat, WNOHANG)) > 0) {
+    // WNOHANG preventing the zombie process without blocking the shell
+    while ((pid = waitpid(-1, &stat, WNOHANG)) > 0) {// waitpid return a value greater then 0 when a child process terminated 
+        //-1==wait for any child
+        // stat == store termination infromation here in the encoded form 
+        // whohang== don't block the terminal
         char name[128];
-        if (remjob(pid, name)) {
-            if (WIFEXITED(stat)) {
+        if (remjob(pid, name)) {//remove the job from the linked list 
+            if (WIFEXITED(stat)) { // decode that information and then tell what to do 
                 printf("\n%s with pid %d exited normally\n", name, pid);
             } else {
                 printf("\n%s with pid %d exited abnormally\n", name, pid);
