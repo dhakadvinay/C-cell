@@ -4,38 +4,38 @@
 #include <unistd.h>
 #include <sys/wait.h>
 #include <fcntl.h>
+#include <signal.h>
 #include "shell.h"
 #include "execute.h"
-#include "jobs.h" 
+#include "jobs.h"
 
 char* resolvepath(char *cmd) {
-    if (strchr(cmd, '/') != NULL) {//check if there is a this sign present int the string 
-        if (access(cmd, X_OK) == 0) // check whether a file exists and is executable 
-        return strdup(cmd);// return the string dynammically allocated to the caller function 
-        return NULL;// if it's not executable then return null 
+    if (strchr(cmd, '/') != NULL) {
+        if (access(cmd, X_OK) == 0) return strdup(cmd);
+        return NULL;
     }
 
-    int force = 0;// flag for the %
-    char *acmd = cmd;// pointing to the same varible cmd 
+    int force = 0;
+    char *acmd = cmd;
 
-    if (cmd[0] == '%') {// handling if the command starts form the %
+    if (cmd[0] == '%') {
         force = 1;
-        acmd = cmd + 1; // then acmd will be by removing the % sign 
+        acmd = cmd + 1; 
     }
 
-    if (!force) {// if there was not % then check the current directory 
+    if (!force) {
         char cwdpath[1024];
         char cwd[512];
-        if (getcwd(cwd, sizeof(cwd))) {// it's get the current working directory 
-            snprintf(cwdpath, sizeof(cwdpath), "%s/%s", cwd, acmd);// writes a fromatted string into a character array buffer 
-            if (access(cwdpath, X_OK) == 0) return strdup(cwdpath);// check weather the file exist and its is executable and dynamically copy the string 
+        if (getcwd(cwd, sizeof(cwd))) {
+            snprintf(cwdpath, sizeof(cwdpath), "%s/%s", cwd, acmd);
+            if (access(cwdpath, X_OK) == 0) return strdup(cwdpath);
         }
     }
 
-    char *pathenv = getenv("PATH");// if the file is not in the current working directory then get it throught path 
+    char *pathenv = getenv("PATH");
     if (pathenv) {
-        char *pathcpy = strdup(pathenv);// make a copy of the path 
-        char *dir = strtok(pathcpy, ":");// it modify the path by spliting it 
+        char *pathcpy = strdup(pathenv);
+        char *dir = strtok(pathcpy, ":");
         char fpath[1024];
 
         while (dir != NULL) {
@@ -51,14 +51,21 @@ char* resolvepath(char *cmd) {
     return NULL; 
 }
 
-int execpipe(token *start, int isbg) {// function responsible for executing command entered into your shell 
-    if (!start) return 0;// include pipes , input redirectio and background 
+int execpipe(token *start, int isbg) {
+    if (!start) return 0;
 
     cmdstage stages[16];
     int scount = 0;
     memset(&stages[0], 0, sizeof(cmdstage));
 
-    // 1. Parse tokens into Pipeline Stages
+    char fullcmd[256] = {0};
+    token *tcurr = start;
+    while (tcurr) {
+        strcat(fullcmd, tcurr->val);
+        if (tcurr->next) strcat(fullcmd, " ");
+        tcurr = tcurr->next;
+    }
+
     token *curr = start;
     while (curr != NULL) {
         cmdstage *cmd = &stages[scount];
@@ -88,7 +95,6 @@ int execpipe(token *start, int isbg) {// function responsible for executing comm
     }
     scount++; 
 
-    // 2. Execute the Pipeline
     int prevpfd = -1;
     int firstpid = -1;
     int failed = 0;
@@ -102,7 +108,7 @@ int execpipe(token *start, int isbg) {// function responsible for executing comm
         if (!epath) {
             printf("cshell: command not found (%s)\n", cmd->argv[0]);
             failed = 1;
-            break; // Stop pipeline execution if command is invalid
+            break; 
         }
 
         int pfd[2];
@@ -111,9 +117,10 @@ int execpipe(token *start, int isbg) {// function responsible for executing comm
         pid_t pid = fork();
         
         if (pid == 0) {
-            // --- CHILD PROCESS ---
-            
-            // Connect Pipes
+            // Put child process in its own process group
+            if (firstpid == -1) setpgid(0, 0);
+            else setpgid(0, firstpid);
+
             if (prevpfd != -1) {
                 dup2(prevpfd, STDIN_FILENO); 
                 close(prevpfd);
@@ -124,7 +131,6 @@ int execpipe(token *start, int isbg) {// function responsible for executing comm
                 close(pfd[1]);
             }
 
-            // Multiple Input Redirection (Continuous Stream via Temp File)
             if (cmd->inc == 1) {
                 int fd = open(cmd->infiles[0], O_RDONLY);
                 if (fd < 0) { printf("cshell: no such file or directory\n"); exit(1); }
@@ -146,7 +152,6 @@ int execpipe(token *start, int isbg) {// function responsible for executing comm
                 close(tfd);
             }
 
-            // Multiple Output Redirection (Tee Broadcast)
             if (cmd->outc == 1) {
                 int flags = O_WRONLY | O_CREAT | (cmd->append[0] ? O_APPEND : O_TRUNC);
                 int fd = open(cmd->outfiles[0], flags, 0644);
@@ -164,7 +169,7 @@ int execpipe(token *start, int isbg) {// function responsible for executing comm
                 int teepipe[2];
                 pipe(teepipe);
                 
-                if (fork() == 0) { // Grandchild process
+                if (fork() == 0) { 
                     close(teepipe[1]);
                     char buf[4096]; int r;
                     while((r = read(teepipe[0], buf, sizeof(buf))) > 0) {
@@ -179,37 +184,60 @@ int execpipe(token *start, int isbg) {// function responsible for executing comm
                 close(teepipe[1]);
             }
 
-            // Execute the resolved path
             execv(epath, cmd->argv);
             perror("execv failed");
             exit(1);
         }
 
-        // --- PARENT PROCESS ---
-        if (firstpid == -1) firstpid = pid; // Capture the first command's PID for the job list
+        if (firstpid == -1) firstpid = pid;
+        setpgid(pid, firstpid);
 
         if (prevpfd != -1) close(prevpfd); 
         if (i < scount - 1) {
             close(pfd[1]); 
             prevpfd = pfd[0]; 
         }
+
         free(epath);
     }
 
-    // If a command wasn't found, return failure for D1 reqs
     if (failed) return 1;
 
-    if (isbg) {
-        // D2 Background Logic: Don't wait, add to tracker immediately
-        char cmdname[128] = {0};
-        if (stages[0].argc > 0) strncpy(cmdname, stages[0].argv[0], 127);
-        addjob(firstpid, cmdname); 
-    } else {
-        // D1 Sequential Logic: Wait for the pipeline to finish
-        for (int i = 0; i < scount; i++) {
-            wait(NULL);
+    // Track job and process group
+    jobnode *j = addjob(firstpid, fullcmd, isbg);
+    for (int i = 0; i < scount; i++) {
+        if (stages[i].argc > 0) {
+            // Need to retrieve process pid or map stages
         }
     }
+
+    if (isbg) {
+        addproc(firstpid, firstpid, stages[0].argv[0]);
+    } else {
+        addproc(firstpid, firstpid, stages[0].argv[0]);
+
+        // Hand terminal to foreground job
+        tcsetpgrp(STDIN_FILENO, firstpid);
+
+        int stat;
+        int stopped = 0;
+        for (int i = 0; i < scount; i++) {
+            pid_t wpid = waitpid(-firstpid, &stat, WUNTRACED);
+            if (wpid > 0 && WIFSTOPPED(stat)) {
+                stopped = 1;
+            }
+        }
+
+        if (stopped) {
+            j->state = 1; // Stopped
+            printf("\n[%d] + Stopped %s\n", j->jid, j->cmdline);
+        } else {
+            remjob(firstpid);
+        }
+
+        // Reclaim terminal for shell
+        tcsetpgrp(STDIN_FILENO, shellpgid);
+    }
     
-    return 0; // Success
+    return 0;
 }
