@@ -1,19 +1,32 @@
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 #include <errno.h>
 #include <signal.h>
+#include <unistd.h>
 #include "shell.h"
 #include "prompt.h"
 #include "lexer.h"
 #include "parser.h"
 #include "builtin.h"
 #include "execute.h"
-#include "jobs.h" // Add this
+#include "jobs.h"
 
 char shellhome[1024];
 char prevdir[1024] = {0};
 
 int main()
 {
-    // Register the background job reaper
+    shellpgid = getpid();
+    setpgid(shellpgid, shellpgid);
+    tcsetpgrp(STDIN_FILENO, shellpgid);
+
+    // Ignore default terminal signals
+    signal(SIGINT, SIG_IGN);
+    signal(SIGTSTP, SIG_IGN);
+    signal(SIGTTIN, SIG_IGN);
+    signal(SIGTTOU, SIG_IGN);
+
     signal(SIGCHLD, sigchld);
 
     if (!getcwd(shellhome, sizeof(shellhome)))
@@ -24,6 +37,7 @@ int main()
 
     char *line = NULL;
     size_t sz = 0;
+    int ctrlcount = 0;
 
     while (1)
     {
@@ -32,12 +46,33 @@ int main()
         if (getline(&line, &sz, stdin) == -1)
         {
             if (feof(stdin)) {
-                printf("\n");
-                break;
+                updatejobs();
+                int hasstopped = 0;
+                jobnode *j = jhead;
+                while (j) {
+                    if (j->state == 1) {
+                        hasstopped = 1;
+                        break;
+                    }
+                    j = j->next;
+                }
+
+                if (hasstopped && ctrlcount == 0) {
+                    printf("\ncshell: there are stopped jobs\n");
+                    ctrlcount = 1;
+                    clearerr(stdin);
+                    continue;
+                } else {
+                    printf("\n");
+                    cleanupjobs();
+                    break;
+                }
             }
             clearerr(stdin);
             continue; 
         }
+
+        ctrlcount = 0; // Reset Ctrl-D sequence counter on input
 
         token *toks = tokenize(line);
 
@@ -51,17 +86,14 @@ int main()
             {
                 token *curr = toks;
                 
-                // Process the token list in chunks separated by ; or &
                 while (curr != NULL) {
                     token *start = curr;
                     int isbg = 0;
 
-                    // Move curr to the next delimiter
                     while (curr != NULL && curr->type != tokensemi && curr->type != tokenamp) {
                         curr = curr->next;
                     }
 
-                    // If we found a delimiter, mark background status and sever the chunk
                     if (curr != NULL) {
                         if (curr->type == tokenamp) isbg = 1;
                         token *delim = curr;
@@ -96,13 +128,23 @@ int main()
                         {
                             execlocate(start->next);
                         }
+                        else if (strcmp(start->val, "activities") == 0)
+                        {
+                            execactivities(start->next);
+                        }
+                        else if (strcmp(start->val, "ping") == 0)
+                        {
+                            execping(start->next);
+                        }
+                        else if (strcmp(start->val, "resume") == 0)
+                        {
+                            execresume(start->next);
+                        }
                         else
                         {
-                            // Pass the isolated chunk and background flag to the executor
                             stat = execpipe(start, isbg);
                         }
 
-                        // D1 Req 3: Stop executing sequence if a foreground command fails
                         if (!isbg && stat != 0) {
                             break; 
                         }
