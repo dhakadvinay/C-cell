@@ -588,18 +588,32 @@ sleep_prepare(void *chan)
 // Put the thread to sleep.  Assumes sleep_prepare() was called before.
 // If the channel registered by sleep_prepare() has been woken up in
 // the meantime, do not go to sleep, and instead return immediately.
-
 void
 sleep(void *chan, struct spinlock *lk)
 {
   struct proc *p = myproc();
-
-  acquire(&p->lock);
-  if (p->chan != 0) {
-    p->state = SLEEPING;
-    sched();
+  
+  // Must acquire p->lock in order to safely change p->state.
+  // Once we hold p->lock, we can safely release the subsystem lock (lk).
+  if(lk != &p->lock){
+    acquire(&p->lock);
+    release(lk);
   }
-  release(&p->lock);
+
+  // Go to sleep.
+  p->chan = chan;
+  p->state = SLEEPING;
+
+  sched();
+
+  // Tidy up after waking up.
+  p->chan = 0;
+
+  // Reacquire the original lock before returning to the caller.
+  if(lk != &p->lock){
+    release(&p->lock);
+    acquire(lk);
+  }
 }
 
 // Wake up all processes sleeping on channel chan.
