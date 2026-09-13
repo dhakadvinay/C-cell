@@ -11,9 +11,21 @@
 #include "builtin.h"
 #include "execute.h"
 #include "jobs.h"
+#include "spy.h"
+#include "snoop.h"
 
 char shellhome[1024];
 char prevdir[1024] = {0};
+
+void siginthandler(int sig)
+{
+    printf("\n"); // Just print a newline so the prompt doesn't look messy
+}
+
+void sigtstphandler(int sig)
+{
+    printf("\n");
+}
 
 int main()
 {
@@ -22,8 +34,11 @@ int main()
     tcsetpgrp(STDIN_FILENO, shellpgid);
 
     // Ignore default terminal signals
-    signal(SIGINT, SIG_IGN);
-    signal(SIGTSTP, SIG_IGN);
+    // Install dummy handlers to interrupt getline and redraw the prompt
+    signal(SIGINT, siginthandler);
+    signal(SIGTSTP, sigtstphandler);
+
+    // These must remain ignored so the shell doesn't freeze when claiming the terminal
     signal(SIGTTIN, SIG_IGN);
     signal(SIGTTOU, SIG_IGN);
 
@@ -45,31 +60,37 @@ int main()
 
         if (getline(&line, &sz, stdin) == -1)
         {
-            if (feof(stdin)) {
+            if (feof(stdin))
+            {
                 updatejobs();
                 int hasstopped = 0;
                 jobnode *j = jhead;
-                while (j) {
-                    if (j->state == 1) {
+                while (j)
+                {
+                    if (j->state == 1)
+                    {
                         hasstopped = 1;
                         break;
                     }
                     j = j->next;
                 }
 
-                if (hasstopped && ctrlcount == 0) {
+                if (hasstopped && ctrlcount == 0)
+                {
                     printf("\ncshell: there are stopped jobs\n");
                     ctrlcount = 1;
                     clearerr(stdin);
                     continue;
-                } else {
+                }
+                else
+                {
                     printf("\n");
                     cleanupjobs();
                     break;
                 }
             }
             clearerr(stdin);
-            continue; 
+            continue;
         }
 
         ctrlcount = 0; // Reset Ctrl-D sequence counter on input
@@ -85,20 +106,24 @@ int main()
             else
             {
                 token *curr = toks;
-                
-                while (curr != NULL) {
+
+                while (curr != NULL)
+                {
                     token *start = curr;
                     int isbg = 0;
 
-                    while (curr != NULL && curr->type != tokensemi && curr->type != tokenamp) {
+                    while (curr != NULL && curr->type != tokensemi && curr->type != tokenamp)
+                    {
                         curr = curr->next;
                     }
 
-                    if (curr != NULL) {
-                        if (curr->type == tokenamp) isbg = 1;
+                    if (curr != NULL)
+                    {
+                        if (curr->type == tokenamp)
+                            isbg = 1;
                         token *delim = curr;
                         curr = curr->next;
-                        delim->next = NULL; 
+                        delim->next = NULL;
                     }
 
                     if (start != NULL && start->type == tokenword)
@@ -108,9 +133,12 @@ int main()
                         if (strcmp(start->val, "hop") == 0)
                         {
                             token *arg = start->next;
-                            if (arg == NULL) exechop("~");
-                            else {
-                                while (arg != NULL && arg->type == tokenword) {
+                            if (arg == NULL)
+                                exechop("~");
+                            else
+                            {
+                                while (arg != NULL && arg->type == tokenword)
+                                {
                                     exechop(arg->val);
                                     arg = arg->next;
                                 }
@@ -140,13 +168,22 @@ int main()
                         {
                             execresume(start->next);
                         }
+                        else if (strcmp(start->val, "spy") == 0)
+                        {
+                            execspy(start->next);
+                        }
+                        else if (strcmp(start->val, "snoop") == 0)
+                        {
+                            execsnoop(start->next);
+                        }
                         else
                         {
                             stat = execpipe(start, isbg);
                         }
 
-                        if (!isbg && stat != 0) {
-                            break; 
+                        if (!isbg && stat != 0)
+                        {
+                            break;
                         }
                     }
                 }

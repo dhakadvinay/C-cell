@@ -98,6 +98,7 @@ int execpipe(token *start, int isbg) {
     int prevpfd = -1;
     int firstpid = -1;
     int failed = 0;
+    int pids[16]; // Array to track ALL pids in the pipeline
     
     for (int i = 0; i < scount; i++) {
         cmdstage *cmd = &stages[i];
@@ -117,7 +118,12 @@ int execpipe(token *start, int isbg) {
         pid_t pid = fork();
         
         if (pid == 0) {
-            // Put child process in its own process group
+            // CRITICAL FIX: Restore default signals in the child so background jobs STOP instead of crashing!
+            signal(SIGINT, SIG_DFL);
+            signal(SIGTSTP, SIG_DFL);
+            signal(SIGTTIN, SIG_DFL);
+            signal(SIGTTOU, SIG_DFL);
+
             if (firstpid == -1) setpgid(0, 0);
             else setpgid(0, firstpid);
 
@@ -189,6 +195,8 @@ int execpipe(token *start, int isbg) {
             exit(1);
         }
 
+        // Track every PID spawned in this pipeline
+        pids[i] = pid; 
         if (firstpid == -1) firstpid = pid;
         setpgid(pid, firstpid);
 
@@ -203,39 +211,43 @@ int execpipe(token *start, int isbg) {
 
     if (failed) return 1;
 
-    // Track job and process group
+    // Add job and ALL associated processes to the tracker
     jobnode *j = addjob(firstpid, fullcmd, isbg);
     for (int i = 0; i < scount; i++) {
         if (stages[i].argc > 0) {
-            // Need to retrieve process pid or map stages
+            addproc(firstpid, pids[i], stages[i].argv[0]);
         }
     }
 
-    if (isbg) {
-        addproc(firstpid, firstpid, stages[0].argv[0]);
-    } else {
-        addproc(firstpid, firstpid, stages[0].argv[0]);
-
-        // Hand terminal to foreground job
+if (!isbg) {
         tcsetpgrp(STDIN_FILENO, firstpid);
 
         int stat;
         int stopped = 0;
+        int sigkill = 0; // Track if the process was killed by a signal like Ctrl-C
+        
         for (int i = 0; i < scount; i++) {
             pid_t wpid = waitpid(-firstpid, &stat, WUNTRACED);
-            if (wpid > 0 && WIFSTOPPED(stat)) {
-                stopped = 1;
+            if (wpid > 0) {
+                if (WIFSTOPPED(stat)) {
+                    stopped = 1;
+                }
+                if (WIFSIGNALED(stat)) {
+                    sigkill = 1; // It died to a signal
+                }
             }
         }
 
         if (stopped) {
-            j->state = 1; // Stopped
+            j->state = 1; 
             printf("\n[%d] + Stopped %s\n", j->jid, j->cmdline);
         } else {
+            if (sigkill) {
+                printf("\n"); // Print the missing newline so the prompt drops down!
+            }
             remjob(firstpid);
         }
 
-        // Reclaim terminal for shell
         tcsetpgrp(STDIN_FILENO, shellpgid);
     }
     

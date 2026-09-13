@@ -109,25 +109,29 @@ jobnode *findjobbypid(int pid) {
     return NULL;
 }
 
-// Check /proc/[pid]/stat to determine if process is Running or Stopped or Exited
 static int getprocstate(int pid) {
     char path[64];
     snprintf(path, sizeof(path), "/proc/%d/stat", pid);
     FILE *f = fopen(path, "r");
     if (!f) return -1; // Exited
 
-    int p;
-    char comm[128];
-    char statechar;
-    if (fscanf(f, "%d (%127[^)]) %c", &p, comm, &statechar) != 3) {
+    char line[1024];
+    if (!fgets(line, sizeof(line), f)) {
         fclose(f);
         return -1;
     }
     fclose(f);
 
-    if (statechar == 'T' || statechar == 't') return 1; // Stopped
-    if (statechar == 'Z') return -1; // Zombie / Exited
-    return 0; // Running
+    // Safely parse state character to avoid fscanf format bugs
+    char *s1 = strchr(line, '(');
+    char *s2 = strrchr(line, ')');
+    if (s1 && s2 && *(s2 + 1) == ' ') {
+        char state = *(s2 + 2);
+        if (state == 'T' || state == 't') return 1; // Stopped
+        if (state == 'Z') return -1; // Zombie / Exited
+        return 0; // Running or Sleeping
+    }
+    return -1;
 }
 
 void updatejobs(void) {

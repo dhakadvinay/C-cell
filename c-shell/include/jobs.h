@@ -1,15 +1,34 @@
 #ifndef JOBS_H
 #define JOBS_H
 
-typedef struct jobnode {
-    int jid;
+typedef struct procnode {
     int pid;
     char cmd[128];
+    struct procnode *next;
+} procnode;
+
+typedef struct jobnode {
+    int jid;
+    int pgid;
+    char cmdline[256];
+    int state; // 0 = Running, 1 = Stopped
+    procnode *procs;
     struct jobnode *next;
 } jobnode;
 
-void addjob(int pid, char *cmdname);
-int remjob(int pid, char *namebuf);
+extern jobnode *jhead;
+extern int jcount;
+extern int shellpgid;
+
+jobnode *addjob(int pgid, char *cmdline, int isbg);
+void addproc(int pgid, int pid, char *cmd);
+int remjob(int pgid);
+jobnode *findjob(int jid);
+jobnode *findjobbypgid(int pgid);
+jobnode *findjobbypid(int pid);
+void updatejobs(void);
+void printactivities(void);
+void cleanupjobs(void);
 void sigchld(int sig);
 
 #endif

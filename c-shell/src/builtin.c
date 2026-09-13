@@ -43,7 +43,7 @@ void execping(token *args) {
 
     int actualsig = rawnum % 64;
 
-    updatejobs();
+    // updatejobs();
 
     if (targetstr[0] == '%') {
         int jid = atoi(targetstr + 1);
