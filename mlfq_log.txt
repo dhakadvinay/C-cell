@@ -1,0 +1,212 @@
+xv6 kernel is booting
+
+hart 1 starting
+hart 2 starting
+init: starting sh
+$ schedulertest &
+$ starting schedulertest...
+IO process 1 tick 0
+IO process 3 tick 0
+
+1       sleep   init    Q0      ticks:0 wait:0
+2       sleep   sh      Q0      ticks:0 wait:0
+5       run     schedulertest   Q1      ticks:2 wait:3
+4       sleep   schedulertest   Q0      ticks:0 wait:0
+6       runble  schedulertest   Q0      ticks:0 wait:0
+7       run     schedulertest   Q1      ticks:2 wait:3
+8       runble  schedulertest   Q0      ticks:0 wait:0
+9       run     schedulertest   Q1      ticks:2 wait:3
+IOIO p process 1 tick 1
+rocess 3 tick 1
+
+1       sleep   init    Q0      ticks:0 wait:0
+2       sleep   sh      Q0      ticks:0 wait:0
+5       run     schedulertest   Q2      ticks:0 wait:5
+4       sleep   schedulertest   Q0      ticks:0 wait:0
+6       sleep   schedulertest   Q0      ticks:0 wait:0
+7       run     schedulertest   Q2      ticks:0 wait:5
+8       sleep   schedulertest   Q0      ticks:0 wait:0
+9       run     schedulertest   Q2      ticks:0 wait:5
+
+1       sleep   init    Q0      ticks:0 wait:0
+2       sleep   sh      Q0      ticks:0 wait:0
+5       run     schedulertest   Q2      ticks:1 wait:6
+4       sleep   schedulertest   Q0      ticks:0 wait:0
+6       runble  schedulertest   Q0      ticks:0 wait:0
+7       run     schedulertest   Q2      ticks:1 wait:6
+8       runble  schedulertest   Q0      ticks:0 wait:0
+9       run     schedulertest   Q2      ticks:1 wait:6
+
+1       sleep   init    Q0      ticks:0 wait:0
+2       sleep   sh      Q0      ticks:0 wait:0
+5       run     schedulertest   Q2      ticks:2 wait:7
+4       sleep   schedulertest   Q0      ticks:0 wait:0
+6       runble  schedulertest   Q0      ticks:0 wait:0
+7       run     schedulertest   Q2      ticks:2 wait:7
+8       runble  schedulertest   Q0      ticks:0 wait:0
+9       run     schedulertest   Q2      ticks:2 wait:7
+
+1       sleep   init    Q0      ticks:0 wait:0
+2       sleep   sh      Q0      ticks:0 wait:0
+5       run     schedulertest   Q2      ticks:4 wait:9
+4       sleep   schedulertest   Q0      ticks:0 wait:0
+6       runble  schedulertest   Q0      ticks:0 wait:0
+7       run     schedulertest   Q2      ticks:4 wait:9
+8       runble  schedulertest   Q0      ticks:0 wait:0
+9       run     schedulertest   Q2      ticks:4 wait:9
+
+1       sleep   init    Q0      ticks:0 wait:0
+2       sleep   sh      Q0      ticks:0 wait:0
+5       run     schedulertest   Q2      ticks:5 wait:10
+4       sleep   schedulertest   Q0      ticks:0 wait:0
+6       runble  schedulertest   Q0      ticks:0 wait:0
+7       run     schedulertest   Q2      ticks:5 wait:10
+8       runble  schedulertest   Q0      ticks:0 wait:0
+9       run     schedulertest   Q2      ticks:5 wait:10
+
+1       sleep   init    Q0      ticks:0 wait:0
+2       sleep   sh      Q0      ticks:0 wait:0
+5       run     schedulertest   Q2      ticks:6 wait:11
+4       sleep   schedulertest   Q0      ticks:0 wait:0
+6       runble  schedulertest   Q0      ticks:0 wait:0
+7       run     schedulertest   Q2      ticks:6 wait:11
+8       runble  schedulertest   Q0      ticks:0 wait:0
+9       run     schedulertest   Q2      ticks:6 wait:11
+IO IO process 1 tick 2
+process 3 tick 2
+
+1       sleep   init    Q0      ticks:0 wait:0
+2       sleep   sh      Q0      ticks:0 wait:0
+5       run     schedulertest   Q3      ticks:0 wait:13
+4       sleep   schedulertest   Q0      ticks:0 wait:0
+7       run     schedulertest   Q3      ticks:0 wait:13
+9       run     schedulertest   Q3      ticks:0 wait:13
+
+1       sleep   init    Q0      ticks:0 wait:0
+2       sleep   sh      Q0      ticks:0 wait:0
+5       run     schedulertest   Q3      ticks:1 wait:14
+4       sleep   schedulertest   Q0      ticks:0 wait:0
+7       run     schedulertest   Q3      ticks:1 wait:14
+9       run     schedulertest   Q3      ticks:1 wait:14
+
+1       sleep   init    Q0      ticks:0 wait:0
+2       sleep   sh      Q0      ticks:0 wait:0
+5       run     schedulertest   Q3      ticks:2 wait:15
+4       sleep   schedulertest   Q0      ticks:0 wait:0
+7       run     schedulertest   Q3      ticks:2 wait:15
+9       run     schedulertest   Q3      ticks:2 wait:15
+
+1       sleep   init    Q0      ticks:0 wait:0
+2       sleep   sh      Q0      ticks:0 wait:0
+5       run     schedulertest   Q0      ticks:1 wait:1
+4       sleep   schedulertest   Q0      ticks:0 wait:0
+7       run     schedulertest   Q0      ticks:1 wait:1
+9       run     schedulertest   Q0      ticks:1 wait:1
+
+1       sleep   init    Q0      ticks:0 wait:0
+2       sleep   sh      Q0      ticks:0 wait:0
+5       run     schedulertest   Q1      ticks:0 wait:2
+4       sleep   schedulertest   Q0      ticks:0 wait:0
+7       run     schedulertest   Q1      ticks:0 wait:2
+9       run     schedulertest   Q1      ticks:0 wait:2
+
+1       sleep   init    Q0      ticks:0 wait:0
+2       sleep   sh      Q0      ticks:0 wait:0
+5       run     schedulertest   Q1      ticks:2 wait:4
+4       sleep   schedulertest   Q0      ticks:0 wait:0
+7       run     schedulertest   Q1      ticks:2 wait:4
+9       run     schedulertest   Q1      ticks:2 wait:4
+
+1       sleep   init    Q0      ticks:0 wait:0
+2       sleep   sh      Q0      ticks:0 wait:0
+5       run     schedulertest   Q1      ticks:3 wait:5
+4       sleep   schedulertest   Q0      ticks:0 wait:0
+7       run     schedulertest   Q1      ticks:3 wait:5
+9       run     schedulertest   Q1      ticks:3 wait:5
+
+1       sleep   init    Q0      ticks:0 wait:0
+2       sleep   sh      Q0      ticks:0 wait:0
+5       run     schedulertest   Q2      ticks:0 wait:6
+4       sleep   schedulertest   Q0      ticks:0 wait:0
+7       run     schedulertest   Q2      ticks:0 wait:6
+9       run     schedulertest   Q2      ticks:0 wait:6
+
+1       sleep   init    Q0      ticks:0 wait:0
+2       sleep   sh      Q0      ticks:0 wait:0
+5       run     schedulertest   Q2      ticks:2 wait:8
+4       sleep   schedulertest   Q0      ticks:0 wait:0
+7       run     schedulertest   Q2      ticks:2 wait:8
+9       run     schedulertest   Q2      ticks:2 wait:8
+
+1       sleep   init    Q0      ticks:0 wait:0
+2       sleep   sh      Q0      ticks:0 wait:0
+5       run     schedulertest   Q2      ticks:3 wait:9
+4       sleep   schedulertest   Q0      ticks:0 wait:0
+7       run     schedulertest   Q2      ticks:3 wait:9
+9       run     schedulertest   Q2      ticks:3 wait:9
+
+1       sleep   init    Q0      ticks:0 wait:0
+2       sleep   sh      Q0      ticks:0 wait:0
+5       run     schedulertest   Q2      ticks:5 wait:11
+4       sleep   schedulertest   Q0      ticks:0 wait:0
+7       run     schedulertest   Q2      ticks:5 wait:11
+9       run     schedulertest   Q2      ticks:5 wait:11
+
+1       sleep   init    Q0      ticks:0 wait:0
+2       sleep   sh      Q0      ticks:0 wait:0
+5       run     schedulertest   Q2      ticks:6 wait:12
+4       sleep   schedulertest   Q0      ticks:0 wait:0
+7       run     schedulertest   Q2      ticks:6 wait:12
+9       run     schedulertest   Q2      ticks:6 wait:12
+
+1       sleep   init    Q0      ticks:0 wait:0
+2       sleep   sh      Q0      ticks:0 wait:0
+5       run     schedulertest   Q3      ticks:0 wait:14
+4       sleep   schedulertest   Q0      ticks:0 wait:0
+7       run     schedulertest   Q3      ticks:0 wait:14
+9       run     schedulertest   Q3      ticks:0 wait:14
+
+1       sleep   init    Q0      ticks:0 wait:0
+2       sleep   sh      Q0      ticks:0 wait:0
+5       run     schedulertest   Q3      ticks:1 wait:15
+4       sleep   schedulertest   Q0      ticks:0 wait:0
+7       run     schedulertest   Q3      ticks:1 wait:15
+9       run     schedulertest   Q3      ticks:1 wait:15
+CPU process 2 done
+
+1       sleep   init    Q0      ticks:0 wait:0
+2       sleep   sh      Q0      ticks:0 wait:0
+5       run     schedulertest   Q0      ticks:1 wait:1
+4       sleep   schedulertest   Q0      ticks:0 wait:0
+9       run     schedulertest   Q0      ticks:0 wait:0
+
+1       sleep   init    Q0      ticks:0 wait:0
+2       sleep   sh      Q0      ticks:0 wait:0
+5       run     schedulertest   Q1      ticks:0 wait:2
+4       sleep   schedulertest   Q0      ticks:0 wait:0
+9       run     schedulertest   Q0      ticks:1 wait:1
+CPU process 4 done
+
+1       sleep   init    Q0      ticks:0 wait:0
+2       sleep   sh      Q0      ticks:0 wait:0
+5       run     schedulertest   Q1      ticks:2 wait:4
+4       sleep   schedulertest   Q0      ticks:0 wait:0
+
+1       sleep   init    Q0      ticks:0 wait:0
+2       sleep   sh      Q0      ticks:0 wait:0
+5       run     schedulertest   Q1      ticks:3 wait:5
+4       sleep   schedulertest   Q0      ticks:0 wait:0
+CPU process 0 done
+schedulertest complete
+
+1       sleep   init    Q0      ticks:0 wait:0
+2       sleep   sh      Q0      ticks:0 wait:0
+
+1       sleep   init    Q0      ticks:0 wait:0
+2       sleep   sh      Q0      ticks:0 wait:0
+
+1       sleep   init    Q0      ticks:0 wait:0
+2       sleep   sh      Q0      ticks:0 wait:0
+
+1       sleep   init    Q0      ticks:0 wait:0
+2       sleep   sh      Q0      ticks:0 wait:0

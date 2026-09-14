@@ -110,10 +110,13 @@ int findbest(const char *name, char *best) {
     long lastacc;
     long now = (long)time(NULL);
 
-    while (fscanf(f, "%1023[^,],%d,%ld\n", path, &freq, &lastacc) == 3) {
+// Read the directory string into dirpath, not path
+    while (fscanf(f, "%1023[^,],%d,%ld\n", dirpath, &freq, &lastacc) == 3) {
+        // Now strstr is checking the actual directory name
         if (strstr(dirpath, name) != NULL) {
             struct stat st;
-            if (stat(path, &st) == 0 && S_ISDIR(st.st_mode)) {
+            // stat must also check dirpath to ensure the folder still exists
+            if (stat(dirpath, &st) == 0 && S_ISDIR(st.st_mode)) {
                 long diff = now - lastacc;
                 if (diff < 0) diff = 0;
                 double score = (double)freq * 10000.0 / (double)(diff + 1);

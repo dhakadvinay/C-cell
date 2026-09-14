@@ -3,7 +3,7 @@
 
 #include "parser.h"
 
-void exechop(char *path);
+void exechop(const char *path);
 void execreveal(token *args);
 void execpeek(token *args);
 void execlocate(token *args);

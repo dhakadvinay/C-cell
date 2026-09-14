@@ -76,8 +76,7 @@ void doreveal(const char *bpath, const char *prefix, int showhid, int istree)
     struct stat st;
 
     while ((ent = readdir(dir)) != NULL)
-    {// read the next file and folder name 
-        
+    {
         if (!showhid && ent->d_name[0] == '.')
             continue;
         if (istree && (strcmp(ent->d_name, ".") == 0 || strcmp(ent->d_name, "..") == 0))
@@ -86,7 +85,6 @@ void doreveal(const char *bpath, const char *prefix, int showhid, int istree)
         char fpath[1024];
         snprintf(fpath, sizeof(fpath), "%s/%s", bpath, ent->d_name);
         stat(fpath, &st);
-        // retrieve metadata about the file 
 
         pqpush(&pq, ent->d_name, fpath, S_ISDIR(st.st_mode));
     }
@@ -95,14 +93,17 @@ void doreveal(const char *bpath, const char *prefix, int showhid, int istree)
     while (pq.size > 0)
     {
         filenode node = pqpop(&pq);
+        
+        // Append slash only if it is a directory AND the -t flag is active
+        const char *slash = (istree && node.isdir) ? "/" : "";
 
         if (prefix[0] == '\0')
         {
-            printf("%s%s\n", node.name, node.isdir ? "/" : "");
+            printf("%s%s\n", node.name, slash);
         }
         else
         {
-            printf("%s/%s%s\n", prefix, node.name, node.isdir ? "/" : "");
+            printf("%s/%s%s\n", prefix, node.name, slash);
         }
 
         if (istree && node.isdir)
@@ -123,10 +124,11 @@ void execreveal(token *args)
     int showhid = 0;
     int istree = 0;
     char tdir[1024] = ".";
+    int dir_set = 0;
 
     while (args != NULL && args->type == tokenword)
     {
-        if (args->val[0] == '-')
+        if (args->val[0] == '-' && args->val[1] != '\0')
         {
             for (int i = 1; args->val[i] != '\0'; i++)
             {
@@ -143,10 +145,31 @@ void execreveal(token *args)
         }
         else
         {
+            if (dir_set)
+            {
+                printf("reveal: invalid syntax\n");
+                return;
+            }
+            dir_set = 1;
+
             if (strcmp(args->val, "~") == 0)
+            {
                 strcpy(tdir, shellhome);
+            }
+            else if (strcmp(args->val, "-") == 0)
+            {
+                // Handle the previous directory fallback
+                if (strlen(prevdir) == 0)
+                {
+                    printf("reveal: no such directory\n");
+                    return;
+                }
+                strcpy(tdir, prevdir);
+            }
             else
+            {
                 strcpy(tdir, args->val);
+            }
         }
         args = args->next;
     }

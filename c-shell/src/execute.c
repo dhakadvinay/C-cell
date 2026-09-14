@@ -9,38 +9,48 @@
 #include "execute.h"
 #include "jobs.h"
 
-char* resolvepath(char *cmd) {
-    if (strchr(cmd, '/') != NULL) {
-        if (access(cmd, X_OK) == 0) return strdup(cmd);
+char *resolvepath(char *cmd)
+{
+    if (strchr(cmd, '/') != NULL)
+    {
+        if (access(cmd, X_OK) == 0)
+            return strdup(cmd);
         return NULL;
     }
 
     int force = 0;
     char *acmd = cmd;
 
-    if (cmd[0] == '%') {
+    if (cmd[0] == '%')
+    {
         force = 1;
-        acmd = cmd + 1; 
+        acmd = cmd + 1;
     }
 
-    if (!force) {
+    if (!force)
+    {
         char cwdpath[1024];
         char cwd[512];
-        if (getcwd(cwd, sizeof(cwd))) {
+        if (getcwd(cwd, sizeof(cwd)))
+        {
             snprintf(cwdpath, sizeof(cwdpath), "%s/%s", cwd, acmd);
-            if (access(cwdpath, X_OK) == 0) return strdup(cwdpath);
+            if (access(cwdpath, X_OK) == 0)
+                return strdup(cwdpath);
         }
     }
 
     char *pathenv = getenv("PATH");
-    if (pathenv) {
+    if (pathenv)
+    {
         char *pathcpy = strdup(pathenv);
         char *dir = strtok(pathcpy, ":");
         char fpath[1024];
 
-        while (dir != NULL) {
+        while (dir != NULL)
+        {
             snprintf(fpath, sizeof(fpath), "%s/%s", dir, acmd);
-            if (access(fpath, X_OK) == 0) {
+            if (access(fpath, X_OK) == 0)
+            {
                 free(pathcpy);
                 return strdup(fpath);
             }
@@ -48,11 +58,13 @@ char* resolvepath(char *cmd) {
         }
         free(pathcpy);
     }
-    return NULL; 
+    return NULL;
 }
 
-int execpipe(token *start, int isbg) {
-    if (!start) return 0;
+int execpipe(token *start, int isbg)
+{
+    if (!start)
+        return 0;
 
     cmdstage stages[16];
     int scount = 0;
@@ -60,97 +72,137 @@ int execpipe(token *start, int isbg) {
 
     char fullcmd[256] = {0};
     token *tcurr = start;
-    while (tcurr) {
+    while (tcurr)
+    {
         strcat(fullcmd, tcurr->val);
-        if (tcurr->next) strcat(fullcmd, " ");
+        if (tcurr->next)
+            strcat(fullcmd, " ");
         tcurr = tcurr->next;
     }
 
     token *curr = start;
-    while (curr != NULL) {
+    while (curr != NULL)
+    {
         cmdstage *cmd = &stages[scount];
-        
-        if (curr->type == tokenpipe) {
+
+        if (curr->type == tokenpipe)
+        {
             scount++;
             memset(&stages[scount], 0, sizeof(cmdstage));
-        } 
-        else if (curr->type == tokenlt && curr->next) {
+        }
+        else if (curr->type == tokenlt && curr->next)
+        {
             cmd->infiles[cmd->inc++] = curr->next->val;
             curr = curr->next;
-        } 
-        else if (curr->type == tokengt && curr->next) {
+        }
+        else if (curr->type == tokengt && curr->next)
+        {
             cmd->append[cmd->outc] = 0;
             cmd->outfiles[cmd->outc++] = curr->next->val;
             curr = curr->next;
-        } 
-        else if (curr->type == tokengtgt && curr->next) {
+        }
+        else if (curr->type == tokengtgt && curr->next)
+        {
             cmd->append[cmd->outc] = 1;
             cmd->outfiles[cmd->outc++] = curr->next->val;
             curr = curr->next;
-        } 
-        else if (curr->type == tokenword) {
+        }
+        else if (curr->type == tokenword)
+        {
             cmd->argv[cmd->argc++] = curr->val;
         }
         curr = curr->next;
     }
-    scount++; 
+    scount++;
 
     int prevpfd = -1;
     int firstpid = -1;
     int failed = 0;
     int pids[16]; // Array to track ALL pids in the pipeline
-    
-    for (int i = 0; i < scount; i++) {
+
+    for (int i = 0; i < scount; i++)
+    {
         cmdstage *cmd = &stages[i];
-        if (cmd->argc == 0) continue; 
+        if (cmd->argc == 0)
+            continue;
 
         cmd->argv[cmd->argc] = NULL;
+
+        char *cmdname = cmd->argv[0];
+
+        if (cmdname[0] == '%')
+        {
+            cmdname++;
+        }
+
         char *epath = resolvepath(cmd->argv[0]);
-        if (!epath) {
-            printf("cshell: command not found (%s)\n", cmd->argv[0]);
+
+        if (!epath)
+        {
+            printf("cshell: command not found (%s)\n", cmdname);
             failed = 1;
-            break; 
+            break;
         }
 
         int pfd[2];
-        if (i < scount - 1) pipe(pfd); 
+        if (i < scount - 1)
+            pipe(pfd);
 
         pid_t pid = fork();
-        
-        if (pid == 0) {
+
+        if (pid == 0)
+        {
             // CRITICAL FIX: Restore default signals in the child so background jobs STOP instead of crashing!
             signal(SIGINT, SIG_DFL);
             signal(SIGTSTP, SIG_DFL);
             signal(SIGTTIN, SIG_DFL);
             signal(SIGTTOU, SIG_DFL);
 
-            if (firstpid == -1) setpgid(0, 0);
-            else setpgid(0, firstpid);
+            if (firstpid == -1)
+                setpgid(0, 0);
+            else
+                setpgid(0, firstpid);
 
-            if (prevpfd != -1) {
-                dup2(prevpfd, STDIN_FILENO); 
+            if (prevpfd != -1)
+            {
+                dup2(prevpfd, STDIN_FILENO);
                 close(prevpfd);
             }
-            if (i < scount - 1) {
-                dup2(pfd[1], STDOUT_FILENO); 
+            if (i < scount - 1)
+            {
+                dup2(pfd[1], STDOUT_FILENO);
                 close(pfd[0]);
                 close(pfd[1]);
             }
 
-            if (cmd->inc == 1) {
+            if (cmd->inc == 1)
+            {
                 int fd = open(cmd->infiles[0], O_RDONLY);
-                if (fd < 0) { printf("cshell: no such file or directory\n"); exit(1); }
+                if (fd < 0)
+                {
+                    printf("cshell: no such file or directory\n");
+                    exit(1);
+                }
                 dup2(fd, STDIN_FILENO);
                 close(fd);
-            } else if (cmd->inc > 1) {
+            }
+            else if (cmd->inc > 1)
+            {
                 char tpl[] = "/tmp/csh_XXXXXX";
                 int tfd = mkstemp(tpl);
-                unlink(tpl); 
-                for (int j = 0; j < cmd->inc; j++) {
+                unlink(tpl);
+                for (int j = 0; j < cmd->inc; j++)
+                {
                     int f = open(cmd->infiles[j], O_RDONLY);
-                    if (f < 0) { printf("cshell: no such file or directory\n"); exit(1); }
-                    char buf[4096]; int r;
-                    while((r = read(f, buf, sizeof(buf))) > 0) write(tfd, buf, r);
+                    if (f < 0)
+                    {
+                        printf("cshell: no such file or directory\n");
+                        exit(1);
+                    }
+                    char buf[4096];
+                    int r;
+                    while ((r = read(f, buf, sizeof(buf))) > 0)
+                        write(tfd, buf, r);
                     close(f);
                 }
                 lseek(tfd, 0, SEEK_SET);
@@ -158,33 +210,50 @@ int execpipe(token *start, int isbg) {
                 close(tfd);
             }
 
-            if (cmd->outc == 1) {
+            if (cmd->outc == 1)
+            {
                 int flags = O_WRONLY | O_CREAT | (cmd->append[0] ? O_APPEND : O_TRUNC);
                 int fd = open(cmd->outfiles[0], flags, 0644);
-                if (fd < 0) { printf("cshell: unable to create file for writing\n"); exit(1); }
+                if (fd < 0)
+                {
+                    printf("cshell: unable to create file for writing\n");
+                    exit(1);
+                }
                 dup2(fd, STDOUT_FILENO);
                 close(fd);
-            } else if (cmd->outc > 1) {
+            }
+            else if (cmd->outc > 1)
+            {
                 int ofds[MAX_FILES];
-                for(int j = 0; j < cmd->outc; j++) {
+                for (int j = 0; j < cmd->outc; j++)
+                {
                     int flags = O_WRONLY | O_CREAT | (cmd->append[j] ? O_APPEND : O_TRUNC);
                     ofds[j] = open(cmd->outfiles[j], flags, 0644);
-                    if (ofds[j] < 0) { printf("cshell: unable to create file for writing\n"); exit(1); }
+                    if (ofds[j] < 0)
+                    {
+                        printf("cshell: unable to create file for writing\n");
+                        exit(1);
+                    }
                 }
-                
+
                 int teepipe[2];
                 pipe(teepipe);
-                
-                if (fork() == 0) { 
+
+                if (fork() == 0)
+                {
                     close(teepipe[1]);
-                    char buf[4096]; int r;
-                    while((r = read(teepipe[0], buf, sizeof(buf))) > 0) {
-                        for(int j = 0; j < cmd->outc; j++) write(ofds[j], buf, r);
+                    char buf[4096];
+                    int r;
+                    while ((r = read(teepipe[0], buf, sizeof(buf))) > 0)
+                    {
+                        for (int j = 0; j < cmd->outc; j++)
+                            write(ofds[j], buf, r);
                     }
                     exit(0);
                 }
-                
-                for(int j = 0; j < cmd->outc; j++) close(ofds[j]);
+
+                for (int j = 0; j < cmd->outc; j++)
+                    close(ofds[j]);
                 dup2(teepipe[1], STDOUT_FILENO);
                 close(teepipe[0]);
                 close(teepipe[1]);
@@ -196,53 +265,68 @@ int execpipe(token *start, int isbg) {
         }
 
         // Track every PID spawned in this pipeline
-        pids[i] = pid; 
-        if (firstpid == -1) firstpid = pid;
+        pids[i] = pid;
+        if (firstpid == -1)
+            firstpid = pid;
         setpgid(pid, firstpid);
 
-        if (prevpfd != -1) close(prevpfd); 
-        if (i < scount - 1) {
-            close(pfd[1]); 
-            prevpfd = pfd[0]; 
+        if (prevpfd != -1)
+            close(prevpfd);
+        if (i < scount - 1)
+        {
+            close(pfd[1]);
+            prevpfd = pfd[0];
         }
 
         free(epath);
     }
 
-    if (failed) return 1;
+    if (failed)
+        return 1;
 
     // Add job and ALL associated processes to the tracker
     jobnode *j = addjob(firstpid, fullcmd, isbg);
-    for (int i = 0; i < scount; i++) {
-        if (stages[i].argc > 0) {
+    for (int i = 0; i < scount; i++)
+    {
+        if (stages[i].argc > 0)
+        {
             addproc(firstpid, pids[i], stages[i].argv[0]);
         }
     }
 
-if (!isbg) {
+    if (!isbg)
+    {
         tcsetpgrp(STDIN_FILENO, firstpid);
 
         int stat;
         int stopped = 0;
         int sigkill = 0; // Track if the process was killed by a signal like Ctrl-C
-        
-        for (int i = 0; i < scount; i++) {
+
+        for (int i = 0; i < scount; i++)
+        {
             pid_t wpid = waitpid(-firstpid, &stat, WUNTRACED);
-            if (wpid > 0) {
-                if (WIFSTOPPED(stat)) {
+            if (wpid > 0)
+            {
+                if (WIFSTOPPED(stat))
+                {
                     stopped = 1;
                 }
-                if (WIFSIGNALED(stat)) {
+                if (WIFSIGNALED(stat))
+                {
                     sigkill = 1; // It died to a signal
                 }
             }
         }
 
-        if (stopped) {
-            j->state = 1; 
+        if (stopped)
+        {
+            j->state = 1;
             printf("\n[%d] + Stopped %s\n", j->jid, j->cmdline);
-        } else {
-            if (sigkill) {
+        }
+        else
+        {
+            if (sigkill)
+            {
                 printf("\n"); // Print the missing newline so the prompt drops down!
             }
             remjob(firstpid);
@@ -250,6 +334,6 @@ if (!isbg) {
 
         tcsetpgrp(STDIN_FILENO, shellpgid);
     }
-    
+
     return 0;
 }
