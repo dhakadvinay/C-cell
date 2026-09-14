@@ -101,9 +101,18 @@ struct proc {
   struct file *ofile[NOFILE];  // Open files
   struct inode *cwd;           // Current directory
   char name[16];               // Process name (debugging)
+
+  // Scheduler measurement fields used by the fixed-workload comparison.
+  uint64 arrival_tick;
+  uint64 first_run_tick;
+  uint64 finish_tick;
+  uint64 ready_since_tick;
+  uint64 wait_time;
+  int started;
+
 #ifdef MLFQ
   int prio;      // Queue level (0 to 3)
   int ticks;     // Ticks consumed in the current time slice
-  int waitticks; // Ticks since the last priority boost
+  int waitticks; // MLFQ boost/debug counter
 #endif
 };

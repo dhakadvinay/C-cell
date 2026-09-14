@@ -231,7 +231,7 @@ virtio_disk_rw(struct buf *b, int write)
     }
     sleep_prepare(&disk.free[0]);
     release(&disk.vdisk_lock);
-    sleep(&disk.free[0], &disk.vdisk_lock);
+    sleep();
     acquire(&disk.vdisk_lock);
   }
 
@@ -287,7 +287,7 @@ virtio_disk_rw(struct buf *b, int write)
   while (b->disk == 1) {
     sleep_prepare(b);
     release(&disk.vdisk_lock);
-    sleep(&disk.free[0], &disk.vdisk_lock);
+    sleep();
     acquire(&disk.vdisk_lock);
   }
 

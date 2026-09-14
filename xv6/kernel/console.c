@@ -6,7 +6,7 @@
 //   control-h -- backspace
 //   control-u -- kill line
 //   control-d -- end of file
-//   control-p -- print process list
+//   control-y -- print process list
 //
 
 #include <stdarg.h>
@@ -103,7 +103,7 @@ consoleread(int user_dst, uint64 dst, int n)
       }
       sleep_prepare(&cons.r);
       release(&cons.lock);
-      sleep(&cons.r, &cons.lock);
+      sleep();
       acquire(&cons.lock);
     }
 
@@ -149,7 +149,7 @@ consoleintr(int c)
   acquire(&cons.lock);
 
   switch (c) {
-  case C('P'): // Print process list.
+  case C('P'): 
     procdump();
     break;
   case C('U'): // Kill line.

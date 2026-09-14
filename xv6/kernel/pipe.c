@@ -89,7 +89,7 @@ pipewrite(struct pipe *pi, uint64 addr, int n)
       wakeup(&pi->nread);
       sleep_prepare(&pi->nwrite);
       release(&pi->lock);
-      sleep(&pi->nwrite, &pi->lock);
+      sleep();
       acquire(&pi->lock);
     } else {
       char ch;
@@ -123,7 +123,7 @@ piperead(struct pipe *pi, uint64 addr, int n)
     }
     sleep_prepare(&pi->nread); //DOC: piperead-sleep
     release(&pi->lock);
-    sleep(&pi->nread, &pi->lock);
+    sleep();
     acquire(&pi->lock);
   }
   for (i = 0; i < n; i++) { //DOC: piperead-copy

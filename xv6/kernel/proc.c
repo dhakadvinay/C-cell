@@ -6,6 +6,7 @@
 #include "proc.h"
 #include "defs.h"
 
+
 struct cpu cpus[NCPU];
 
 struct proc proc[NPROC];
@@ -14,8 +15,11 @@ struct proc *initproc;
 
 int nextpid = 1;
 struct spinlock pid_lock;
-
+#ifdef MLFQ
+struct spinlock mlfqlock;
+#endif
 extern void forkret(void);
+extern uint ticks;
 static void freeproc(struct proc *p);
 
 extern char trampoline[]; // trampoline.S
@@ -51,6 +55,9 @@ procinit(void)
 
   initlock(&pid_lock, "nextpid");
   initlock(&wait_lock, "wait_lock");
+#ifdef MLFQ
+  initlock(&mlfqlock, "mlfqlock");
+#endif
   for (p = proc; p < &proc[NPROC]; p++) {
     initlock(&p->lock, "proc");
     p->state = UNUSED;
@@ -124,6 +131,12 @@ allocproc(void)
 found:
   p->pid = allocpid();
   p->state = USED;
+  p->arrival_tick = ticks;
+  p->first_run_tick = 0;
+  p->finish_tick = 0;
+  p->ready_since_tick = ticks;
+  p->wait_time = 0;
+  p->started = 0;
 #ifdef MLFQ
   p->prio = 0;
   p->ticks = 0;
@@ -229,6 +242,8 @@ userinit(void)
 
   p->cwd = namei("/");
 
+  p->arrival_tick = ticks;
+  p->ready_since_tick = ticks;
   p->state = RUNNABLE;
 
   release(&p->lock);
@@ -302,6 +317,8 @@ kfork(void)
   release(&wait_lock);
 
   acquire(&np->lock);
+  np->arrival_tick = ticks;
+  np->ready_since_tick = ticks;
   np->state = RUNNABLE;
   release(&np->lock);
 
@@ -359,7 +376,14 @@ kexit(int status)
   acquire(&p->lock);
 
   p->xstate = status;
-  p->state = ZOMBIE;
+  p->finish_tick = ticks;
+printk(
+    "METRIC pid=%d name=%s arrival=%lu first=%lu finish=%lu turnaround=%lu waiting=%lu response=%lu\n",
+    p->pid, p->name, p->arrival_tick, p->first_run_tick, p->finish_tick,
+    p->finish_tick - p->arrival_tick, p->wait_time,
+    p->first_run_tick - p->arrival_tick);
+
+p->state = ZOMBIE;
 
   release(&wait_lock);
 
@@ -417,7 +441,7 @@ kwait(uint64 addr)
     // Wait for a child to exit.
     sleep_prepare(p); //DOC: wait-sleep
     release(&wait_lock);
-sleep(p, &wait_lock);
+    sleep();
     acquire(&wait_lock);
   }
 }
@@ -430,9 +454,12 @@ sleep(p, &wait_lock);
 //  - eventually that process transfers control
 //    via swtch back to the scheduler.
 #ifdef MLFQ
-void boostprocs(void) {
+void
+boostprocs(void)
+{
   struct proc *p;
-  for(p = proc; p < &proc[NPROC]; p++) {
+  acquire(&mlfqlock); // Protect global iteration
+  for (p = proc; p < &proc[NPROC]; p++) {
     acquire(&p->lock);
     if (p->state != UNUSED) {
       p->prio = 0;
@@ -441,59 +468,84 @@ void boostprocs(void) {
     }
     release(&p->lock);
   }
+  release(&mlfqlock);
 }
 #endif
 
-void scheduler(void)
+void
+scheduler(void)
 {
   struct proc *p;
   struct cpu *c = mycpu();
   c->proc = 0;
 
-  for(;;){
+  for (;;) {
     intr_on();
 
 #ifdef MLFQ
-    int bestq = 4;
-    
-    // Find the highest priority queue that has a RUNNABLE process
-    for(p = proc; p < &proc[NPROC]; p++) {
+    struct proc *best_p = 0;
+    int best_q = 4;
+
+    acquire(&mlfqlock); // Lock the global queue state
+
+    // 1. Scan for the highest priority process
+    for (p = proc; p < &proc[NPROC]; p++) {
       acquire(&p->lock);
-      if(p->state == RUNNABLE && p->prio < bestq) {
-        bestq = p->prio;
+      if (p->state == RUNNABLE && p->prio < best_q) {
+        best_q = p->prio;
+        best_p = p;
       }
       release(&p->lock);
     }
 
-    // Execute processes in that specific queue using Round-Robin
-    if (bestq < 4) {
-      for(p = proc; p < &proc[NPROC]; p++) {
-        acquire(&p->lock);
-        if(p->state == RUNNABLE && p->prio == bestq) {
-          p->state = RUNNING;
-          c->proc = p;
-          swtch(&c->context, &p->context);
-          c->proc = 0;
+    // 2. Safely execute the selected process
+    if (best_p != 0) {
+      acquire(&best_p->lock); // Lock the individual process
+      release(&mlfqlock);     // MUST release global lock before context switch
 
-          // Process yielded or was preempted. Check time slice.
-          int limit = 1;
-          if (bestq == 1) limit = 4;
-          else if (bestq == 2) limit = 8;
-          else if (bestq == 3) limit = 16;
-
-          if (p->ticks >= limit) {
-            if (p->prio < 3) p->prio++; // Demote to lower queue
-            p->ticks = 0;
-          }
+      if (best_p->state == RUNNABLE) {
+        if (!best_p->started) {
+          best_p->started = 1;
+          best_p->first_run_tick = ticks;
         }
-        release(&p->lock);
+        best_p->wait_time += ticks - best_p->ready_since_tick;
+        best_p->ready_since_tick = 0;
+        best_p->state = RUNNING;
+        c->proc = best_p;
+        swtch(&c->context, &best_p->context);
+        c->proc = 0;
+
+        // Process returned. Check time slice limits.
+        int limit = 1;
+        if (best_q == 1)
+          limit = 4;
+        else if (best_q == 2)
+          limit = 8;
+        else if (best_q == 3)
+          limit = 16;
+
+        if (best_p->ticks >= limit) {
+          if (best_p->prio < 3)
+            best_p->prio++; // Demote
+          best_p->ticks = 0;
+        }
       }
+      release(&best_p->lock);
+    } else {
+      // No runnable process found, release global lock
+      release(&mlfqlock);
     }
 #else
     // Default xv6 Round Robin
-    for(p = proc; p < &proc[NPROC]; p++) {
+    for (p = proc; p < &proc[NPROC]; p++) {
       acquire(&p->lock);
-      if(p->state == RUNNABLE) {
+      if (p->state == RUNNABLE) {
+        if (!p->started) {
+          p->started = 1;
+          p->first_run_tick = ticks;
+        }
+        p->wait_time += ticks - p->ready_since_tick;
+        p->ready_since_tick = 0;
         p->state = RUNNING;
         c->proc = p;
         swtch(&c->context, &p->context);
@@ -532,6 +584,7 @@ yield(void)
   struct proc *p = myproc();
   acquire(&p->lock);
   p->state = RUNNABLE;
+  p->ready_since_tick = ticks;
   sched();
   release(&p->lock);
 }
@@ -589,31 +642,19 @@ sleep_prepare(void *chan)
 // If the channel registered by sleep_prepare() has been woken up in
 // the meantime, do not go to sleep, and instead return immediately.
 void
-sleep(void *chan, struct spinlock *lk)
+sleep(void)
 {
   struct proc *p = myproc();
-  
-  // Must acquire p->lock in order to safely change p->state.
-  // Once we hold p->lock, we can safely release the subsystem lock (lk).
-  if(lk != &p->lock){
-    acquire(&p->lock);
-    release(lk);
+
+  acquire(&p->lock);
+
+  if (p->chan != 0) {
+    p->state = SLEEPING;
+    sched();
   }
 
-  // Go to sleep.
-  p->chan = chan;
-  p->state = SLEEPING;
-
-  sched();
-
-  // Tidy up after waking up.
   p->chan = 0;
-
-  // Reacquire the original lock before returning to the caller.
-  if(lk != &p->lock){
-    release(&p->lock);
-    acquire(lk);
-  }
+  release(&p->lock);
 }
 
 // Wake up all processes sleeping on channel chan.
@@ -633,6 +674,7 @@ wakeup(void *chan)
       // go to sleep, also set it back to RUNNING.
       if (p->state == SLEEPING) {
         p->state = RUNNABLE;
+        p->ready_since_tick = ticks;
       }
     }
     release(&p->lock);
@@ -654,6 +696,7 @@ kkill(int pid)
       if (p->state == SLEEPING) {
         // Wake process from sleep().
         p->state = RUNNABLE;
+        p->ready_since_tick = ticks;
       }
       release(&p->lock);
       return 0;
@@ -731,7 +774,7 @@ procdump(void)
   struct proc *p;
   char *state;
 
-  printk("\n");
+  printk("\nSCHED_TICK %u\n", ticks);
   for (p = proc; p < &proc[NPROC]; p++) {
     if (p->state == UNUSED)
       continue;
@@ -741,8 +784,8 @@ procdump(void)
       state = "???";
 
 #ifdef MLFQ
-    printk("%d\t%s\t%s\tQ%d\tticks:%d\twait:%d\n", 
-           p->pid, state, p->name, p->prio, p->ticks, p->waitticks);
+    printk("%d\t%s\t%s\tQ%d\tticks:%d\twait:%d\n", p->pid, state, p->name,
+           p->prio, p->ticks, p->waitticks);
 #else
     printk("%d %s %s\n", p->pid, state, p->name);
 #endif

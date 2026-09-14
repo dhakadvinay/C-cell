@@ -23,7 +23,7 @@ acquiresleep(struct sleeplock *lk)
 {
   acquire(&lk->lk);
   while (lk->locked) {
-    sleep(lk, &lk->lk); // <--- This is the fixed line
+    sleep(); // <--- This is the fixed line
   }
   lk->locked = 1;
   lk->pid = myproc()->pid;

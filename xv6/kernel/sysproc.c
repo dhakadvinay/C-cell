@@ -82,9 +82,10 @@ sys_pause(void)
       return -1;
     }
     
-    // Standard xv6 sleep handles releasing and reacquiring the lock safely
-    sleep(&ticks, &tickslock);
-    
+    sleep_prepare(&ticks);
+    release(&tickslock);
+    sleep();
+    acquire(&tickslock);
   }
   release(&tickslock);
   return 0;
@@ -111,13 +112,14 @@ sys_uptime(void)
   release(&tickslock);
   return xticks;
 }
+
 uint64
 sys_sleep(void)
 {
   int n;
   uint ticks0;
 
-  argint(0, &n); // In xv6-riscv, argint returns void
+  argint(0, &n); 
   
   acquire(&tickslock);
   ticks0 = ticks;
@@ -126,7 +128,11 @@ sys_sleep(void)
       release(&tickslock);
       return -1;
     }
-    sleep(&ticks, &tickslock);
+    
+    sleep_prepare(&ticks);
+    release(&tickslock);
+    sleep();
+    acquire(&tickslock);
   }
   release(&tickslock);
   return 0;

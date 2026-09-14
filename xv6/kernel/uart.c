@@ -88,7 +88,7 @@ uartwrite(char buf[], int n)
       i += 1;
     } else {
       // Pass the wait channel and the spinlock
-      sleep(&tx_chan, &tx_lock);
+      sleep();
     }
   }
 
