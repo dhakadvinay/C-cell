@@ -1,0 +1,83 @@
+--- a/include/jobs.h
++++ b/include/jobs.h
+@@ -35,6 +35,6 @@
+ void printactivities(void);
+ void cleanupjobs(void);
+ void sigchld(int sig);
+-void check_bg_jobs(void);
++void check_bg_jobs(int reprompt);
+ 
+ #endif
+\ No newline at end of file
+--- a/src/job.c
++++ b/src/job.c
+@@ -7,6 +7,7 @@
+ #include <signal.h>
+ #include <errno.h>
+ #include "jobs.h"
++#include "prompt.h"
+ 
+ jobnode *jhead = NULL;
+ int jcount = 1;
+@@ -212,9 +213,10 @@
+     }
+ }
+ 
+-void check_bg_jobs(void) {
++void check_bg_jobs(int reprompt) {
+     int stat;
+     pid_t pid;
++    int printed = 0;            // did we report at least one completion?
+     jobnode *j = jhead;
+     
+     // Explicitly check only known background processes
+@@ -228,9 +230,11 @@
+                         if (WIFEXITED(stat)) {
+                             printf("\n%s with pid %d exited normally\n", p->cmd, pid);
+                             p->status_to_print = 3;
++                            printed = 1;
+                         } else if (WIFSIGNALED(stat)) {
+                             printf("\n%s with pid %d exited abnormally\n", p->cmd, pid);
+                             p->status_to_print = 3;
++                            printed = 1;
+                         }
+                         fflush(stdout);
+                     }
+@@ -240,6 +244,16 @@
+         }
+         j = j->next;
+     }
++
++    // If we reported a completion while the shell was sitting idle at the
++    // prompt (reprompt == 1, i.e. called from the SIGCHLD handler), the last
++    // prompt is now buried above the messages. Redraw it so the shell does
++    // not look frozen. In the foreground path (reprompt == 0) the main loop
++    // draws the next prompt itself, so we skip it there to avoid a double prompt.
++    if (reprompt && printed) {
++        printprompt();
++        fflush(stdout);
++    }
+ }
+ 
+ void sigchld(int sig) {
+@@ -248,7 +262,7 @@
+     // THE FRIEND'S TRICK: If a foreground process is running, do NOTHING here!
+     // We will let the foreground process finish, and check_bg_jobs() will reap the background jobs afterward.
+     if (!shell_is_running_fg) {
+-        check_bg_jobs();
++        check_bg_jobs(1);
+     }
+     
+     errno = saved_errno;
+--- a/src/execute.c
++++ b/src/execute.c
+@@ -345,7 +345,8 @@
+         shell_is_running_fg = 0;
+ 
+         // Manually clean up any background processes that died while we were waiting!
+-        check_bg_jobs();
++        // reprompt=0: the main loop draws the next prompt after we return.
++        check_bg_jobs(0);
+     }
+ 
+     return 0;

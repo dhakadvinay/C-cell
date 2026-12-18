@@ -43,7 +43,7 @@ plt.legend()
 plt.grid(True, linestyle='--', alpha=0.6)
 
 # Add the mandatory watermark
-plt.text(current_time/2, 1.5, "vinaydhakad@students.iiit.ac.in", 
+plt.text(current_time/2, 1.5, "vinay.dhakad", 
          alpha=0.15, fontsize=24, color='gray', 
          ha='center', va='center', rotation=15)
 

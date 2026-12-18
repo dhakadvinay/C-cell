@@ -2,6 +2,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <fcntl.h>
+#include <signal.h>
 #include <sys/ptrace.h>
 #include <sys/wait.h>
 #include <sys/user.h>
@@ -59,6 +61,11 @@ void execsnoop(token *args) {
         }
         pid = atoi(args->next->val);
         isattach = 1;
+        // Verify process exists first
+        if (kill(pid, 0) < 0) {
+            printf("snoop: no such process\n");
+            return;
+        }
     } else {
         int i = 0;
         token *curr = args;
@@ -68,28 +75,62 @@ void execsnoop(token *args) {
         }
     }
 
-    if (isattach) {
+    int errpipe[2];
+    if (!isattach) {
+        if (pipe(errpipe) < 0) return;
+        fcntl(errpipe[1], F_SETFD, FD_CLOEXEC);
+        pid = fork();
+        if (pid < 0) {
+            close(errpipe[0]); close(errpipe[1]);
+            return;
+        }
+        if (pid == 0) {
+            close(errpipe[0]);
+            ptrace(PTRACE_TRACEME, 0, NULL, NULL);
+            execvp(cmdargs[0], cmdargs);
+            // If execvp fails:
+            char *msg = "snoop: command not found\n";
+            write(errpipe[1], msg, strlen(msg));
+            close(errpipe[1]);
+            exit(127);
+        }
+        close(errpipe[1]);
+    } else {
         if (ptrace(PTRACE_ATTACH, pid, NULL, NULL) < 0) {
             printf("snoop: no such process\n");
             return;
         }
-    } else {
-        pid = fork();
-        if (pid == 0) {
-            ptrace(PTRACE_TRACEME, 0, NULL, NULL);
-            execvp(cmdargs[0], cmdargs);
-            printf("snoop: command not found\n");
-            exit(1);
-        }
     }
 
     int status;
-    waitpid(pid, &status, 0); // Wait for child to stop
+    waitpid(pid, &status, 0); // Wait for child stop / exit
+
+    if (!isattach) {
+        // Check if child failed execve via error pipe
+        char errbuf[128];
+        ssize_t r = read(errpipe[0], errbuf, sizeof(errbuf) - 1);
+        close(errpipe[0]);
+        if (r > 0) {
+            errbuf[r] = '\0';
+            printf("%s", errbuf);
+            waitpid(pid, &status, 0);
+            return; // Do NOT print empty summary table
+        }
+    }
+
+    if (isattach) {
+        if (!WIFSTOPPED(status)) waitpid(pid, &status, WUNTRACED);
+    }
+
+    if (!WIFSTOPPED(status) && !WIFEXITED(status)) {
+        if (!isattach) close(errpipe[0]);
+        return;
+    }
 
     scall calls[500] = {0};
     int order = 1;
 
-    while (WIFSTOPPED(status)) {
+    while (!WIFEXITED(status) && !WIFSIGNALED(status)) {
         struct user_regs_struct regs;
         
         // Enter syscall
@@ -106,6 +147,7 @@ void execsnoop(token *args) {
         // Exit syscall
         ptrace(PTRACE_SYSCALL, pid, NULL, NULL);
         waitpid(pid, &status, 0);
+        if (WIFEXITED(status) || WIFSIGNALED(status)) break;
         
         clock_gettime(CLOCK_MONOTONIC, &end);
         

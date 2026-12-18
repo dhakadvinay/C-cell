@@ -33,16 +33,40 @@ int main()
     setpgid(shellpgid, shellpgid);
     tcsetpgrp(STDIN_FILENO, shellpgid);
 
-    // Ignore default terminal signals
-    // Install dummy handlers to interrupt getline and redraw the prompt
-    signal(SIGINT, siginthandler);
-    signal(SIGTSTP, sigtstphandler);
+    // Install signal handlers with sigaction (NOT signal()).
+    // Under the feature-test macros this project uses, signal() gives
+    // System V semantics: the handler is reset to SIG_DFL after firing
+    // once and syscalls are not restarted. That made SIGCHLD fire only
+    // for the FIRST background job and then go silent. sigaction() keeps
+    // the handler installed and (with SA_RESTART) restarts syscalls.
+    struct sigaction sa;
 
-    // These must remain ignored so the shell doesn't freeze when claiming the terminal
-    signal(SIGTTIN, SIG_IGN);
-    signal(SIGTTOU, SIG_IGN);
+    // SIGCHLD: reap/report finished background jobs. SA_RESTART so a
+    // completing bg job doesn't abort getline; SA_NOCLDSTOP so we are
+    // not called for mere stop/continue of children.
+    sa.sa_handler = sigchld;
+    sigemptyset(&sa.sa_mask);
+    sa.sa_flags = SA_RESTART | SA_NOCLDSTOP;
+    sigaction(SIGCHLD, &sa, NULL);
 
-    signal(SIGCHLD, sigchld);
+    // SIGINT / SIGTSTP: dummy handlers that just redraw the prompt.
+    sa.sa_handler = siginthandler;
+    sigemptyset(&sa.sa_mask);
+    sa.sa_flags = SA_RESTART;
+    sigaction(SIGINT, &sa, NULL);
+
+    sa.sa_handler = sigtstphandler;
+    sigemptyset(&sa.sa_mask);
+    sa.sa_flags = SA_RESTART;
+    sigaction(SIGTSTP, &sa, NULL);
+
+    // These must stay ignored so the shell doesn't freeze when it
+    // reclaims the terminal via tcsetpgrp().
+    sa.sa_handler = SIG_IGN;
+    sigemptyset(&sa.sa_mask);
+    sa.sa_flags = 0;
+    sigaction(SIGTTIN, &sa, NULL);
+    sigaction(SIGTTOU, &sa, NULL);
 
     if (!getcwd(shellhome, sizeof(shellhome)))
     {

@@ -5,11 +5,14 @@
 #include <fcntl.h>
 #include <sys/wait.h>
 #include <signal.h>
+#include <errno.h>
 #include "jobs.h"
+#include "prompt.h"
 
 jobnode *jhead = NULL;
 int jcount = 1;
 int shellpgid = 0;
+volatile sig_atomic_t shell_is_running_fg = 0; // 1 if foreground job is active, 0 if idle
 
 jobnode *addjob(int pgid, char *cmdline, int isbg) {
     jobnode *nj = malloc(sizeof(jobnode));
@@ -17,7 +20,8 @@ jobnode *addjob(int pgid, char *cmdline, int isbg) {
     nj->pgid = pgid;
     strncpy(nj->cmdline, cmdline, 255);
     nj->cmdline[255] = '\0';
-    nj->state = 0; // Running
+    nj->state = 0; 
+    nj->isbg = isbg;
     nj->procs = NULL;
     nj->next = NULL;
 
@@ -31,6 +35,7 @@ jobnode *addjob(int pgid, char *cmdline, int isbg) {
 
     if (isbg) {
         printf("[%d] %d\n", nj->jid, nj->pgid);
+        fflush(stdout); 
     }
     return nj;
 }
@@ -43,11 +48,11 @@ void addproc(int pgid, int pid, char *cmd) {
     np->pid = pid;
     strncpy(np->cmd, cmd, 127);
     np->cmd[127] = '\0';
+    np->status_to_print = 0;
     np->next = NULL;
 
-    if (j->procs == NULL) {
-        j->procs = np;
-    } else {
+    if (j->procs == NULL) j->procs = np;
+    else {
         procnode *curr = j->procs;
         while (curr->next != NULL) curr = curr->next;
         curr->next = np;
@@ -113,7 +118,7 @@ static int getprocstate(int pid) {
     char path[64];
     snprintf(path, sizeof(path), "/proc/%d/stat", pid);
     FILE *f = fopen(path, "r");
-    if (!f) return -1; // Exited
+    if (!f) return -1; 
 
     char line[1024];
     if (!fgets(line, sizeof(line), f)) {
@@ -122,14 +127,13 @@ static int getprocstate(int pid) {
     }
     fclose(f);
 
-    // Safely parse state character to avoid fscanf format bugs
     char *s1 = strchr(line, '(');
     char *s2 = strrchr(line, ')');
     if (s1 && s2 && *(s2 + 1) == ' ') {
         char state = *(s2 + 2);
-        if (state == 'T' || state == 't') return 1; // Stopped
-        if (state == 'Z') return -1; // Zombie / Exited
-        return 0; // Running or Sleeping
+        if (state == 'T' || state == 't') return 1; 
+        if (state == 'Z') return -1; 
+        return 0; 
     }
     return -1;
 }
@@ -147,7 +151,13 @@ void updatejobs(void) {
         while (pcurr != NULL) {
             int st = getprocstate(pcurr->pid);
             if (st == -1) {
-                // Process exited
+                // NEVER delete a background job until its message is fully printed!
+                if (jcurr->isbg && pcurr->status_to_print < 3) {
+                    anyalive = 1; 
+                    pprev = pcurr;
+                    pcurr = pcurr->next;
+                    continue;
+                }
                 procnode *ptmp = pcurr;
                 if (pprev == NULL) jcurr->procs = pcurr->next;
                 else pprev->next = pcurr->next;
@@ -165,7 +175,6 @@ void updatejobs(void) {
         }
 
         if (!anyalive) {
-            // All processes in this job exited
             jobnode *jtmp = jcurr;
             if (jprev == NULL) jhead = jcurr->next;
             else jprev->next = jcurr->next;
@@ -204,31 +213,57 @@ void cleanupjobs(void) {
     }
 }
 
-void sigchld(int sig) {
+void check_bg_jobs(int reprompt) {
     int stat;
-    int pid;
-    while ((pid = waitpid(-1, &stat, WNOHANG | WUNTRACED)) > 0) {
-        jobnode *j = findjobbypid(pid);
-        if (j != NULL) {
-            if (WIFEXITED(stat)) {
-                procnode *p = j->procs;
-                while (p) {
-                    if (p->pid == pid) {
-                        printf("\n%s with pid %d exited normally\n", p->cmd, pid);
-                        break;
+    pid_t pid;
+    int printed = 0;            // did we report at least one completion?
+    jobnode *j = jhead;
+    
+    // Explicitly check only known background processes
+    while (j != NULL) {
+        if (j->isbg) {
+            procnode *p = j->procs;
+            while (p != NULL) {
+                if (p->status_to_print < 3) {
+                    pid = waitpid(p->pid, &stat, WNOHANG | WUNTRACED);
+                    if (pid > 0) {
+                        if (WIFEXITED(stat)) {
+                            printf("\n%s with pid %d exited normally\n", p->cmd, pid);
+                            p->status_to_print = 3;
+                            printed = 1;
+                        } else if (WIFSIGNALED(stat)) {
+                            printf("\n%s with pid %d exited abnormally\n", p->cmd, pid);
+                            p->status_to_print = 3;
+                            printed = 1;
+                        }
+                        fflush(stdout);
                     }
-                    p = p->next;
                 }
-            } else if (WIFSIGNALED(stat)) {
-                procnode *p = j->procs;
-                while (p) {
-                    if (p->pid == pid) {
-                        printf("\n%s with pid %d exited abnormally\n", p->cmd, pid);
-                        break;
-                    }
-                    p = p->next;
-                }
+                p = p->next;
             }
         }
+        j = j->next;
     }
+
+    // If we reported a completion while the shell was sitting idle at the
+    // prompt (reprompt == 1, i.e. called from the SIGCHLD handler), the last
+    // prompt is now buried above the messages. Redraw it so the shell does
+    // not look frozen. In the foreground path (reprompt == 0) the main loop
+    // draws the next prompt itself, so we skip it there to avoid a double prompt.
+    if (reprompt && printed) {
+        printprompt();
+        fflush(stdout);
+    }
+}
+
+void sigchld(int sig) {
+    int saved_errno = errno;
+    
+    // THE FRIEND'S TRICK: If a foreground process is running, do NOTHING here!
+    // We will let the foreground process finish, and check_bg_jobs() will reap the background jobs afterward.
+    if (!shell_is_running_fg) {
+        check_bg_jobs(1);
+    }
+    
+    errno = saved_errno;
 }

@@ -1,13 +1,20 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <unistd.h>
-#include <sys/wait.h>
-#include <fcntl.h>
+#include <errno.h>
 #include <signal.h>
+#include <unistd.h>
+#include <fcntl.h>
+#include <sys/wait.h>
 #include "shell.h"
+#include "prompt.h"
+#include "lexer.h"
+#include "parser.h"
+#include "builtin.h"
 #include "execute.h"
 #include "jobs.h"
+#include "spy.h"
+#include "snoop.h"
 
 char *resolvepath(char *cmd)
 {
@@ -20,7 +27,6 @@ char *resolvepath(char *cmd)
 
     int force = 0;
     char *acmd = cmd;
-
     if (cmd[0] == '%')
     {
         force = 1;
@@ -45,7 +51,6 @@ char *resolvepath(char *cmd)
         char *pathcpy = strdup(pathenv);
         char *dir = strtok(pathcpy, ":");
         char fpath[1024];
-
         while (dir != NULL)
         {
             snprintf(fpath, sizeof(fpath), "%s/%s", dir, acmd);
@@ -84,7 +89,6 @@ int execpipe(token *start, int isbg)
     while (curr != NULL)
     {
         cmdstage *cmd = &stages[scount];
-
         if (curr->type == tokenpipe)
         {
             scount++;
@@ -118,7 +122,12 @@ int execpipe(token *start, int isbg)
     int prevpfd = -1;
     int firstpid = -1;
     int failed = 0;
-    int pids[16]; // Array to track ALL pids in the pipeline
+    int pids[16];
+
+    sigset_t mask, prev_mask;
+    sigemptyset(&mask);
+    sigaddset(&mask, SIGCHLD);
+    sigprocmask(SIG_BLOCK, &mask, &prev_mask);
 
     for (int i = 0; i < scount; i++)
     {
@@ -127,16 +136,11 @@ int execpipe(token *start, int isbg)
             continue;
 
         cmd->argv[cmd->argc] = NULL;
-
         char *cmdname = cmd->argv[0];
-
         if (cmdname[0] == '%')
-        {
             cmdname++;
-        }
 
         char *epath = resolvepath(cmd->argv[0]);
-
         if (!epath)
         {
             printf("cshell: command not found (%s)\n", cmdname);
@@ -152,7 +156,8 @@ int execpipe(token *start, int isbg)
 
         if (pid == 0)
         {
-            // CRITICAL FIX: Restore default signals in the child so background jobs STOP instead of crashing!
+            sigprocmask(SIG_SETMASK, &prev_mask, NULL);
+
             signal(SIGINT, SIG_DFL);
             signal(SIGTSTP, SIG_DFL);
             signal(SIGTTIN, SIG_DFL);
@@ -235,10 +240,8 @@ int execpipe(token *start, int isbg)
                         exit(1);
                     }
                 }
-
                 int teepipe[2];
                 pipe(teepipe);
-
                 if (fork() == 0)
                 {
                     close(teepipe[1]);
@@ -251,7 +254,6 @@ int execpipe(token *start, int isbg)
                     }
                     exit(0);
                 }
-
                 for (int j = 0; j < cmd->outc; j++)
                     close(ofds[j]);
                 dup2(teepipe[1], STDOUT_FILENO);
@@ -264,7 +266,6 @@ int execpipe(token *start, int isbg)
             exit(1);
         }
 
-        // Track every PID spawned in this pipeline
         pids[i] = pid;
         if (firstpid == -1)
             firstpid = pid;
@@ -282,9 +283,11 @@ int execpipe(token *start, int isbg)
     }
 
     if (failed)
+    {
+        sigprocmask(SIG_SETMASK, &prev_mask, NULL);
         return 1;
+    }
 
-    // Add job and ALL associated processes to the tracker
     jobnode *j = addjob(firstpid, fullcmd, isbg);
     for (int i = 0; i < scount; i++)
     {
@@ -294,45 +297,56 @@ int execpipe(token *start, int isbg)
         }
     }
 
+    // THE FRIEND'S TRICK: Lock the signal handler out if we are running in the foreground
+    if (!isbg)
+        shell_is_running_fg = 1;
+
+    // Unblock SIGCHLD!
+    sigprocmask(SIG_SETMASK, &prev_mask, NULL);
+
     if (!isbg)
     {
         tcsetpgrp(STDIN_FILENO, firstpid);
 
         int stat;
-        int stopped = 0;
-        int sigkill = 0; // Track if the process was killed by a signal like Ctrl-C
-
         for (int i = 0; i < scount; i++)
         {
-            pid_t wpid = waitpid(-firstpid, &stat, WUNTRACED);
-            if (wpid > 0)
+            pid_t wpid;
+            do
+            {
+                wpid = waitpid(pids[i], &stat, WUNTRACED);
+            } while (wpid == -1 && errno == EINTR);
+
+            if (wpid > 0 && j != NULL)
             {
                 if (WIFSTOPPED(stat))
-                {
-                    stopped = 1;
-                }
-                if (WIFSIGNALED(stat))
-                {
-                    sigkill = 1; // It died to a signal
-                }
+                    j->state = 1;
+                else if (WIFSIGNALED(stat))
+                    j->state = 2;
+                else if (WIFEXITED(stat))
+                    j->state = 3;
             }
         }
 
-        if (stopped)
+        if (j != NULL && j->state == 1)
         {
-            j->state = 1;
             printf("\n[%d] + Stopped %s\n", j->jid, j->cmdline);
         }
         else
         {
-            if (sigkill)
-            {
-                printf("\n"); // Print the missing newline so the prompt drops down!
-            }
+            if (j != NULL && j->state == 2)
+                printf("\n");
             remjob(firstpid);
         }
 
         tcsetpgrp(STDIN_FILENO, shellpgid);
+
+        // Foreground process is completely done. Tell the signal handler it can run again.
+        shell_is_running_fg = 0;
+
+        // Manually clean up any background processes that died while we were waiting!
+        // reprompt=0: the main loop draws the next prompt after we return.
+        check_bg_jobs(0);
     }
 
     return 0;
